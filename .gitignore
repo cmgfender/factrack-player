@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+App/build/
+App/FactrackPlayer.xcodeproj/xcuserdata/
+App/FactrackPlayer.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcuserstate
+DerivedData/
+screenshots/

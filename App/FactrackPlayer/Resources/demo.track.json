@@ -1,0 +1,135 @@
+{
+  "format": "factrack/0.2",
+  "title": "Factrack demo",
+  "ids": {
+    "imdb": "tt0000000"
+  },
+  "license": "CC-BY-SA-4.0",
+  "language": "en",
+  "selection": {
+    "set": "all",
+    "level": "heavy"
+  },
+  "notes": [
+    {
+      "id": "demo-1",
+      "start_ms": 4000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 4000
+      },
+      "text": "Factrack notes pop up here, in the corner, so they never cover the dialogue subtitles.",
+      "category": "other",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": true
+    },
+    {
+      "id": "demo-2",
+      "start_ms": 26000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 26000
+      },
+      "text": "Every note carries its proof: swipe down on the remote to see the source passage and a QR code to open it.",
+      "category": "other",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": true
+    },
+    {
+      "id": "demo-3",
+      "start_ms": 48000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 48000
+      },
+      "text": "Notes are pinned to a line of dialogue, so they land on the right moment in your copy, even a different cut.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": true
+    },
+    {
+      "id": "demo-4",
+      "start_ms": 70000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 70000
+      },
+      "text": "Use the trivia button in the transport bar to switch between Off, Light, Medium and Heavy.",
+      "category": "other",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": true
+    },
+    {
+      "id": "demo-5",
+      "start_ms": 92000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 92000
+      },
+      "text": "This clip is Apple's public HLS test stream, so the demo works without a Plex server.",
+      "category": "history",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": true
+    },
+    {
+      "id": "demo-6",
+      "start_ms": 114000,
+      "duration_ms": 12000,
+      "anchor": {
+        "text": "(demo)",
+        "cue_start_ms": 114000
+      },
+      "text": "Notes marked Unreviewed are waiting for a person to check them against their proof.",
+      "category": "other",
+      "sources": [
+        {
+          "name": "Factrack format specification",
+          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
+          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+        }
+      ],
+      "origin": "human",
+      "reviewed": false
+    }
+  ]
+}

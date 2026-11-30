@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  library:
+    name: Swift library (conformance vectors)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test
+
+  tvos:
+    name: tvOS app (build + simulator screenshots)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd App && xcodegen generate
+      - name: Build for the tvOS Simulator
+        run: |
+          cd App
+          xcodebuild -project FactrackPlayer.xcodeproj -scheme FactrackPlayer -configuration Debug \
+            -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 60
+          ls build/Build/Products/Debug-appletvsimulator
+      - name: Screenshots in the tvOS Simulator
+        run: scripts/screenshots.sh App/build/Build/Products/Debug-appletvsimulator/FactrackPlayer.app screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FactrackPlayer.xcodeproj
+          path: App/FactrackPlayer.xcodeproj

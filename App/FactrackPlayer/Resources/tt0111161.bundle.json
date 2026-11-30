@@ -1,0 +1,609 @@
+{
+  "format": "factrack-bundle/0.2",
+  "title": "The Shawshank Redemption",
+  "ids": {
+    "imdb": "tt0111161",
+    "tmdb": 278
+  },
+  "episode": null,
+  "reference": {
+    "runtime_ms": 8264797,
+    "edition": "theatrical",
+    "release": "Blu-ray"
+  },
+  "license": "CC-BY-SA-4.0",
+  "official": [
+    "rock-hammer-nine-hours",
+    "ohio-state-reformatory",
+    "freeman-glotzer",
+    "brooks-in-the-novella",
+    "malabar-oak",
+    "roof-last-supper",
+    "seven-oscar-nominations",
+    "box-office-16-million",
+    "top-rental-1995",
+    "rights-1987",
+    "shot-summer-1993",
+    "cellblock-sound-stage",
+    "robbins-wanted-deakins",
+    "robbins-1990-horror",
+    "budget-25-million",
+    "tnt-1997",
+    "gross-73-million",
+    "national-film-registry"
+  ],
+  "notes": [
+    {
+      "id": "box-office-16-million",
+      "start_ms": 7505539,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "\"My friends could use a couple of beers.\"",
+        "cue_start_ms": 7505539,
+        "near": [
+          {
+            "text": "I swear, the stuff he pulled...",
+            "cue_start_ms": 7503621
+          },
+          {
+            "text": "And he got it!",
+            "cue_start_ms": 7508834
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "In theaters it disappointed at first, taking in just $16 million on its original run.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "it was a box-office disappointment, earning only $16 million during its initial theatrical run",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "brooks-in-the-novella",
+      "start_ms": 3704784,
+      "duration_ms": 6600,
+      "anchor": {
+        "text": "Dear fellas:",
+        "cue_start_ms": 3704784,
+        "near": [
+          {
+            "text": "Take care of yourself, Brooks.",
+            "cue_start_ms": 3669123
+          },
+          {
+            "text": "I can't believe how fast things move on the outside.",
+            "cue_start_ms": 3706577
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Brooks barely features in King's novella, where his story ends with his death in a retirement home.",
+      "category": "history",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Brooks, who in the novella is a minor character who dies in a retirement home",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "budget-25-million",
+      "start_ms": 378127,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "You strike me as a particularly icy and remorseless man, Mr. Dufresne.",
+        "cue_start_ms": 378127,
+        "near": [
+          {
+            "text": "...right in the head.",
+            "cue_start_ms": 372830
+          },
+          {
+            "text": "It chills my blood just to look at you.",
+            "cue_start_ms": 383299
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Two weeks after Castle Rock saw the script, Darabont had $25 million to make the movie.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Within two weeks of showing the script to Castle Rock Entertainment, Darabont had a $25 million budget to make his film",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "cellblock-sound-stage",
+      "start_ms": 1066565,
+      "duration_ms": 7267,
+      "anchor": {
+        "text": "Fresh fish! Fresh fish! Fresh fish!",
+        "cue_start_ms": 1066565,
+        "near": [
+          {
+            "text": "And it's Fat Ass by a nose!",
+            "cue_start_ms": 1061101
+          },
+          {
+            "text": "I don't belong here.",
+            "cue_start_ms": 1070569
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "The cellblock scenes weren't shot in the real prison but on a sound stage set up in a closed building nearby.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Internal scenes in the prison cellblocks were filmed on a sound stage built inside a nearby shuttered",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "freeman-glotzer",
+      "start_ms": 511844,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "There must be a con like me in every prison in America.",
+        "cue_start_ms": 511844,
+        "near": [
+          {
+            "text": "- Four! - Five!",
+            "cue_start_ms": 509717
+          },
+          {
+            "text": "I'm the guy who can get it for you.",
+            "cue_start_ms": 515473
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Morgan Freeman got this part because producer Liz Glotzer suggested him.",
+      "category": "cast",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Morgan Freeman was cast at the suggestion of producer Liz Glotzer",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "gross-73-million",
+      "start_ms": 7832241,
+      "duration_ms": 6067,
+      "anchor": {
+        "text": "All I do anymore is think of ways to break my parole...",
+        "cue_start_ms": 7832241,
+        "near": [
+          {
+            "text": "No way I'm going to make it on the outside.",
+            "cue_start_ms": 7821480
+          },
+          {
+            "text": "...so maybe they'd send me back.",
+            "cue_start_ms": 7836745
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "A re-release plus overseas ticket sales eventually lifted its total gross to $73.3 million.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "a theatrical re-release that, combined with international takings, increased the film's box-office gross to $73.3 million",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "malabar-oak",
+      "start_ms": 6384461,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "It's got a long rock wall with a big oak tree at the north end.",
+        "cue_start_ms": 6384461,
+        "near": [
+          {
+            "text": "- A lot of hayfields up there. - One in particular.",
+            "cue_start_ms": 6381124
+          },
+          {
+            "text": "It's like something out of a Robert Frost poem.",
+            "cue_start_ms": 6388590
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "The oak tree Andy describes was a real one, near Malabar Farm State Park.",
+      "category": "location",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "The oak tree under which Andy buries his letter to Red was located near Malabar Farm State Park",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "national-film-registry",
+      "start_ms": 8257666,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "I hope the Pacific is as blue as it has been in my dreams.",
+        "cue_start_ms": 8257666,
+        "near": [
+          {
+            "text": "I hope to see my friend and shake his hand.",
+            "cue_start_ms": 8252786
+          },
+          {
+            "text": "I hope.",
+            "cue_start_ms": 8263588
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "In 2015 the Library of Congress picked the film for the National Film Registry.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "In 2015, the United States Library of Congress selected the film for preservation in the National Film Registry",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "ohio-state-reformatory",
+      "start_ms": 851517,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "Welcome to Shawshank.",
+        "cue_start_ms": 851517,
+        "near": [
+          {
+            "text": "Your ass belongs to me.",
+            "cue_start_ms": 847429
+          },
+          {
+            "text": "Unhook them.",
+            "cue_start_ms": 858607
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Shawshank is really the Ohio State Reformatory, a prison in Mansfield, Ohio.",
+      "category": "location",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Marvin eventually chose the Ohio State Reformatory in Mansfield, Ohio",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "rights-1987",
+      "start_ms": 125542,
+      "duration_ms": 7400,
+      "anchor": {
+        "text": "Mr. Dufresne, describe...",
+        "cue_start_ms": 125542,
+        "near": [
+          {
+            "text": "...the confrontation you had with your wife the night she was murdered.",
+            "cue_start_ms": 127710
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Frank Darabont bought the rights to King's story in 1987, then waited five years before work on the film began.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Darabont purchased the film rights to King's story in 1987, but development did not begin until five years later",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "robbins-1990-horror",
+      "start_ms": 269310,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "...is very convenient. Isn't it, Mr. Dufresne?",
+        "cue_start_ms": 269310,
+        "near": [
+          {
+            "text": "And that also...",
+            "cue_start_ms": 266432
+          },
+          {
+            "text": "Since I am innocent of this crime...",
+            "cue_start_ms": 274065
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Darabont picked Tim Robbins after watching his work in a 1990 psychological horror film.",
+      "category": "cast",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "Darabont said he cast Robbins after seeing his performance in the 1990 psychological horror",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "robbins-wanted-deakins",
+      "start_ms": 1738403,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "...I liked Andy from the start.",
+        "cue_start_ms": 1738403,
+        "near": [
+          {
+            "text": "I think it would be fair to say...",
+            "cue_start_ms": 1735900
+          },
+          {
+            "text": "Let's go! Some of us got a schedule to keep.",
+            "cue_start_ms": 1742407
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Tim Robbins pushed Darabont to bring in a seasoned cinematographer: Roger Deakins.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "When Robbins was cast, he insisted that Darabont use experienced cinematographer Roger Deakins",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "rock-hammer-nine-hours",
+      "start_ms": 1540664,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "I wonder if you might get me a rock hammer.",
+        "cue_start_ms": 1540664,
+        "near": [
+          {
+            "text": "I'm known to locate certain things from time to time.",
+            "cue_start_ms": 1537160
+          },
+          {
+            "text": "A rock hammer.",
+            "cue_start_ms": 1543959
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Andy's first approach to Red, asking for a rock hammer, took nine hours to film.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "the scene where Andy first approaches Red to procure a rock hammer took nine hours to film",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "roof-last-supper",
+      "start_ms": 2250456,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "...the convict crew that tarred the factory roof in the spring of '49...",
+        "cue_start_ms": 2250456,
+        "near": [
+          {
+            "text": "...that on the second-to-last day of the job...",
+            "cue_start_ms": 2247578
+          },
+          {
+            "text": "...wound up sitting in a row at 10:00 in the morning...",
+            "cue_start_ms": 2255211
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "The rooftop beer scene can be read as a take on the Last Supper.",
+      "category": "history",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "The scene in which Andy and several inmates tar the prison roof can be seen as a recreation of the Last Supper",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "seven-oscar-nominations",
+      "start_ms": 7582825,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "You feel you've been rehabilitated?",
+        "cue_start_ms": 7582825,
+        "near": [
+          {
+            "text": "...your files say you've served 40 years of a life sentence.",
+            "cue_start_ms": 7578779
+          },
+          {
+            "text": "Rehabilitated?",
+            "cue_start_ms": 7586829
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "At the 67th Academy Awards, the film picked up seven nominations.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "It went on to receive multiple award nominations, including seven nominations at the 67th Academy Awards",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "shot-summer-1993",
+      "start_ms": 584458,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "Andy came to Shawshank Prison...",
+        "cue_start_ms": 584458,
+        "near": [
+          {
+            "text": "Secure main gate.",
+            "cue_start_ms": 566983
+          },
+          {
+            "text": "...in early 1947 for murdering his wife and the fella she was banging.",
+            "cue_start_ms": 586877
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Nearly all of the shoot happened in Mansfield, Ohio, between June and August 1993.",
+      "category": "production",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "principal photography took place from June to August 1993 almost entirely in Mansfield, Ohio",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "tnt-1997",
+      "start_ms": 8196771,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "\"Get busy living...",
+        "cue_start_ms": 8196771,
+        "near": [
+          {
+            "text": "...Andy.",
+            "cue_start_ms": 8161736
+          },
+          {
+            "text": "...or get busy dying.\"",
+            "cue_start_ms": 8198690
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "From 1997, TNT aired the film again and again.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "and it was shown regularly on the TNT network starting in 1997",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    },
+    {
+      "id": "top-rental-1995",
+      "start_ms": 8134501,
+      "duration_ms": 6000,
+      "anchor": {
+        "text": "Zihuatanejo.",
+        "cue_start_ms": 8134501,
+        "near": [
+          {
+            "text": "You remember the name of the town, don't you?",
+            "cue_start_ms": 8129704
+          },
+          {
+            "text": "I could use a good man to help me get my project on wheels.",
+            "cue_start_ms": 8137629
+          }
+        ]
+      },
+      "lang": "en",
+      "text": "Video stores turned it around: it was the most-rented title of 1995.",
+      "category": "reception",
+      "sources": [
+        {
+          "name": "Wikipedia: The Shawshank Redemption",
+          "url": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
+          "quote": "it became the top video rental of 1995",
+          "retrieved": "2026-11-30"
+        }
+      ],
+      "origin": "ai",
+      "reviewed": false
+    }
+  ]
+}

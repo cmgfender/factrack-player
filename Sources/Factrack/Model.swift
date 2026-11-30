@@ -1,0 +1,226 @@
+import Foundation
+
+// The Factrack 0.2 file shapes as plain Codable values. Field names follow the JSON (snake_case) through
+// explicit CodingKeys, so a value decoded and encoded again comes out the same.
+
+/// IMDb / TMDb / TVDB ids. At least one is set.
+public struct IDs: Codable, Equatable, Hashable, Sendable {
+    public var imdb: String?
+    public var tmdb: Int?
+    public var tvdb: Int?
+
+    public init(imdb: String? = nil, tmdb: Int? = nil, tvdb: Int? = nil) {
+        self.imdb = imdb; self.tmdb = tmdb; self.tvdb = tvdb
+    }
+}
+
+public struct Episode: Codable, Equatable, Hashable, Sendable {
+    public var season: Int
+    public var episode: Int
+
+    public init(season: Int, episode: Int) { self.season = season; self.episode = episode }
+}
+
+/// The copy the reference times were made on.
+public struct Reference: Codable, Equatable, Hashable, Sendable {
+    public var runtimeMs: Int?
+    public var edition: String?
+    public var release: String?
+
+    public init(runtimeMs: Int? = nil, edition: String? = nil, release: String? = nil) {
+        self.runtimeMs = runtimeMs; self.edition = edition; self.release = release
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case runtimeMs = "runtime_ms", edition, release
+    }
+}
+
+/// A dialogue line and when it starts in the reference copy.
+public struct Line: Codable, Equatable, Hashable, Sendable {
+    public var text: String
+    public var cueStartMs: Int?
+
+    public init(text: String, cueStartMs: Int? = nil) { self.text = text; self.cueStartMs = cueStartMs }
+
+    enum CodingKeys: String, CodingKey {
+        case text, cueStartMs = "cue_start_ms"
+    }
+}
+
+/// The line spoken when a note appears, plus nearby lines for releases that word it differently.
+public struct Anchor: Codable, Equatable, Hashable, Sendable {
+    public var text: String
+    public var cueStartMs: Int?
+    public var near: [Line]?
+
+    public init(text: String, cueStartMs: Int? = nil, near: [Line]? = nil) {
+        self.text = text; self.cueStartMs = cueStartMs; self.near = near
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case text, cueStartMs = "cue_start_ms", near
+    }
+}
+
+/// The proof for a note: where it comes from and the exact passage that supports it.
+public struct Source: Codable, Equatable, Hashable, Sendable {
+    public var name: String
+    public var url: String
+    public var quote: String
+    public var retrieved: String?
+
+    public init(name: String, url: String, quote: String, retrieved: String? = nil) {
+        self.name = name; self.url = url; self.quote = quote; self.retrieved = retrieved
+    }
+}
+
+public struct Translation: Codable, Equatable, Hashable, Sendable {
+    public var text: String?
+    public var origin: String?
+    public var reviewed: Bool?
+
+    public init(text: String? = nil, origin: String? = nil, reviewed: Bool? = nil) {
+        self.text = text; self.origin = origin; self.reviewed = reviewed
+    }
+}
+
+/// How `Factrack.sync` placed a note: on its own line ("anchor"), by its neighbours ("neighbour"),
+/// or by speed alone when nothing matched ("scaled").
+public struct SyncInfo: Codable, Equatable, Hashable, Sendable {
+    public var method: String
+    public init(method: String) { self.method = method }
+}
+
+/// One trivia note.
+public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var format: String?
+    public var id: String
+    public var startMs: Int
+    public var durationMs: Int
+    public var anchor: Anchor?
+    public var lang: String?
+    public var text: String
+    public var category: String?
+    public var sources: [Source]
+    public var origin: String
+    public var reviewed: Bool
+    public var translatedFrom: String?
+    public var translations: [String: Translation]?
+    public var author: String?
+    public var sync: SyncInfo?
+
+    public init(id: String, startMs: Int, durationMs: Int, anchor: Anchor? = nil, lang: String? = nil, text: String,
+                category: String? = nil, sources: [Source] = [], origin: String = "human", reviewed: Bool = false,
+                translatedFrom: String? = nil, translations: [String: Translation]? = nil, author: String? = nil,
+                sync: SyncInfo? = nil, format: String? = nil) {
+        self.format = format; self.id = id; self.startMs = startMs; self.durationMs = durationMs; self.anchor = anchor
+        self.lang = lang; self.text = text; self.category = category; self.sources = sources; self.origin = origin
+        self.reviewed = reviewed; self.translatedFrom = translatedFrom; self.translations = translations
+        self.author = author; self.sync = sync
+    }
+
+    /// When the note leaves the screen.
+    public var endMs: Int { startMs + durationMs }
+
+    /// Is the note on screen at `ms`?
+    public func isShowing(at ms: Int) -> Bool { startMs <= ms && ms < endMs }
+
+    enum CodingKeys: String, CodingKey {
+        case format, id, startMs = "start_ms", durationMs = "duration_ms", anchor, lang, text, category, sources, origin
+        case reviewed, translatedFrom = "translated_from", translations, author, sync
+    }
+}
+
+public struct Selection: Codable, Equatable, Hashable, Sendable {
+    public var set: String
+    public var level: String
+    public init(set: String, level: String) { self.set = set; self.level = level }
+}
+
+/// A ready-to-play track (`factrack/0.2`): the notes to show for one set, level and language.
+public struct Track: Codable, Equatable, Sendable {
+    public var format: String?
+    public var title: String?
+    public var ids: IDs?
+    public var episode: Episode?
+    public var reference: Reference?
+    public var license: String?
+    public var language: String?
+    public var selection: Selection?
+    public var notes: [Note]
+
+    public init(format: String? = "factrack/0.2", title: String? = nil, ids: IDs? = nil, episode: Episode? = nil,
+                reference: Reference? = nil, license: String? = nil, language: String? = nil,
+                selection: Selection? = nil, notes: [Note]) {
+        self.format = format; self.title = title; self.ids = ids; self.episode = episode; self.reference = reference
+        self.license = license; self.language = language; self.selection = selection; self.notes = notes
+    }
+
+    /// Notes on screen at `ms` (zero or one in a compiled track).
+    public func notes(at ms: Int) -> [Note] { notes.filter { $0.isShowing(at: ms) } }
+}
+
+/// Everything written for a title (`factrack-bundle/0.2`): every note plus the official master, best first.
+/// Use `Factrack.compile` to pick what to show.
+public struct TitleBundle: Codable, Equatable, Sendable {
+    public var format: String?
+    public var title: String?
+    public var ids: IDs?
+    public var episode: Episode?
+    public var reference: Reference?
+    public var license: String?
+    public var official: [String]
+    public var notes: [Note]
+
+    public init(format: String? = "factrack-bundle/0.2", title: String? = nil, ids: IDs? = nil,
+                episode: Episode? = nil, reference: Reference? = nil, license: String? = nil,
+                official: [String] = [], notes: [Note] = []) {
+        self.format = format; self.title = title; self.ids = ids; self.episode = episode; self.reference = reference
+        self.license = license; self.official = official; self.notes = notes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case format, title, ids, episode, reference, license, official, notes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decodeIfPresent(String.self, forKey: .format)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        ids = try c.decodeIfPresent(IDs.self, forKey: .ids)
+        episode = try c.decodeIfPresent(Episode.self, forKey: .episode)
+        reference = try c.decodeIfPresent(Reference.self, forKey: .reference)
+        license = try c.decodeIfPresent(String.self, forKey: .license)
+        official = try c.decodeIfPresent([String].self, forKey: .official) ?? []
+        notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
+    }
+}
+
+/// One dialogue subtitle of the copy being played (from `Factrack.parseSRT`).
+public struct Cue: Equatable, Hashable, Sendable {
+    public var startMs: Int
+    public var endMs: Int
+    public var text: String
+    public var lines: [String]
+
+    public init(startMs: Int, endMs: Int, text: String, lines: [String]? = nil) {
+        self.startMs = startMs; self.endMs = endMs; self.text = text; self.lines = lines ?? [text]
+    }
+}
+
+/// What `Factrack.sync` did.
+public struct SyncStats: Codable, Equatable, Sendable {
+    /// Notes kept.
+    public var notes: Int
+    /// Notes placed on their own dialogue line.
+    public var anchored: Int
+    /// Ids of notes hidden because their scene may be missing from this copy.
+    public var hidden: [String]
+    /// Playback speed relative to the reference copy (1, or about 0.959 / 1.043 for PAL releases).
+    public var speed: Double
+
+    public init(notes: Int, anchored: Int, hidden: [String], speed: Double) {
+        self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed
+    }
+}
