@@ -5,16 +5,26 @@ import FactrackPlex
 
 // A headless check of playback + fitting against a real Plex server, for developers:
 //
-//   swift run FactrackProbe <ratingKey> [seconds to seek to, e.g. 480 2700 1200]
+//   swift run FactrackProbe <ratingKey> [seconds to seek to, e.g. 480 2700 1200] [--mode early|keep|variant]
+//
+// Modes (how Plex's subtitle choice is handled):
+//   early    put it back as soon as the stream starts, and play the stream's master playlist (the default)
+//   keep     keep it selected until the stream stops
+//   variant  put it back early, but play the video playlist read with the subtitles (no second master request)
 //
 // It uses the Mac app's saved sign-in, plays the item muted with AVPlayer, follows the stream's subtitles,
 // seeks around, and reports whether playback keeps going and how the notes line up. When it ends it stops
 // the stream (Plex's subtitle choice is put back as soon as the stream starts).
 
 setvbuf(stdout, nil, _IOLBF, 0)
-let args = CommandLine.arguments.dropFirst()
-guard let ratingKey = args.first else {
-    print("usage: FactrackProbe <plex ratingKey> [seek seconds...]")
+var args = Array(CommandLine.arguments.dropFirst())
+var mode = "early"
+if let i = args.firstIndex(of: "--mode"), i + 1 < args.count {
+    mode = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+}
+guard let ratingKey = args.first, ["early", "keep", "variant"].contains(mode) else {
+    print("usage: FactrackProbe <plex ratingKey> [seek seconds...] [--mode early|keep|variant]")
     exit(2)
 }
 let seeks = args.dropFirst().compactMap(Double.init)
@@ -40,14 +50,20 @@ func run() async {
         settings.trackBase = defaults.string(forKey: "trackBase") ?? settings.trackBase
         let trivia = try await TriviaLoader.load(item: item, plex: server, app: settings)
         log("Trivia: \(trivia.summary)")
-        let pb = try await server.playback(for: item, subtitlesFor: trivia.session.isFitted ? nil : "en")
-        log("Stream: subtitles in stream = \(pb.subtitlesInStream); Plex's subtitle choice already put back")
-        let player = AVPlayer(url: pb.url)
+        let pb = try await server.playback(for: item, subtitlesFor: trivia.session.isFitted ? nil : "en",
+                                           keepSubtitleUntilFinish: mode == "keep")
+        log("Mode \(mode). Stream: subtitles in stream = \(pb.subtitlesInStream), video playlist found = "
+            + "\(pb.videoPlaylist != nil); Plex's subtitle choice "
+            + (mode == "keep" ? "stays on until the stream stops" : "already put back"))
+        let playURL = mode == "variant" ? (pb.videoPlaylist ?? pb.url) : pb.url
+        let player = AVPlayer(url: playURL)
         player.isMuted = true
         player.appliesMediaSelectionCriteriaAutomatically = false
         let session = trivia.session
-        let feed = pb.subtitlePlaylist != nil
-            ? HLSSubtitleFeed(playlist: pb.subtitlePlaylist!).start(fromMs: 0, position: { @MainActor in
+        var subs = pb.subtitlePlaylist.map { HLSSubtitleFeed(playlist: $0) }
+        subs?.onLog = { s in Task { @MainActor in log("  subtitles: \(s)") } }
+        let feed = subs != nil
+            ? subs!.start(fromMs: 0, position: { @MainActor in
                 let t = player.currentTime()
                 return t.isNumeric ? Int(t.seconds * 1000) : 0
             }) { cues in session.addCues(cues) }

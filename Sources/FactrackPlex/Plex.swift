@@ -255,6 +255,8 @@ public struct PlexServer: Codable, Hashable {
         public var subtitlePlaylist: URL?
         /// Call when playback ends: tells Plex to stop making the stream.
         public var finish: @Sendable () async -> Void
+        /// The stream's video playlist, read from the same master as the subtitles (nil for direct play).
+        public var videoPlaylist: URL?
 
         public var subtitlesInStream: Bool { subtitlePlaylist != nil }
     }
@@ -267,7 +269,8 @@ public struct PlexServer: Codable, Hashable {
     /// can be fitted without a Factrack server. Plex only includes embedded subtitles that are selected on the
     /// file, so this selects that track just long enough to start the stream, then puts the old choice back
     /// before returning: nothing stays changed on the server while you watch, even if the app quits.
-    public func playback(for item: PlexItem, subtitlesFor lang: String? = nil) async throws -> Playback {
+    public func playback(for item: PlexItem, subtitlesFor lang: String? = nil,
+                         keepSubtitleUntilFinish: Bool = false) async throws -> Playback {
         let media = item.media?.first
         let part = media?.parts?.first
         let container = (part?.container ?? media?.container ?? "").lowercased()
@@ -316,6 +319,7 @@ public struct PlexServer: Codable, Hashable {
             query.append(.init(name: "subtitles", value: "none"))
         }
         var subtitlePlaylist: URL?
+        var videoPlaylist: URL?
         var start = URLComponents(string: uri + "/video/:/transcode/universal/start.m3u8")!
         start.queryItems = query
         do {
@@ -329,20 +333,22 @@ public struct PlexServer: Codable, Hashable {
             }
             if chosen != nil {
                 // Start the stream now, while the subtitle is selected, and note where its subtitles are.
-                subtitlePlaylist = try await HLSSubtitleFeed(master: start.url!).subtitlePlaylist()
+                (subtitlePlaylist, videoPlaylist) = try await HLSSubtitleFeed(master: start.url!).renditions()
             }
         } catch {
             await restore()
             throw error
         }
-        await restore()
+        if !keepSubtitleUntilFinish { await restore() }
+        let restoreAtFinish: @Sendable () async -> Void = keepSubtitleUntilFinish ? restore : {}
         var stop = URLComponents(string: uri + "/video/:/transcode/universal/stop")!
         stop.queryItems = [.init(name: "session", value: session), .init(name: "X-Plex-Token", value: token),
                            .init(name: "X-Plex-Client-Identifier", value: clientID)]
         let stopURL = stop.url!
         return Playback(url: start.url!, subtitlePlaylist: subtitlePlaylist, finish: {
             _ = try? await URLSession.shared.data(from: stopURL)
-        })
+            await restoreAtFinish()
+        }, videoPlaylist: videoPlaylist)
     }
 
     /// Choose which subtitle track Plex has selected for a file (0 for none).

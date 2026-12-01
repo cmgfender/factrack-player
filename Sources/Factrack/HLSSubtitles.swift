@@ -18,6 +18,8 @@ public struct HLSSubtitleFeed: Sendable {
     /// With a `position`, read at most this far ahead of playback.
     public var maxAheadMs = 180_000
     public var session: URLSession
+    /// Optional: told what the feed is doing (playlist found, pieces read, failures), for troubleshooting.
+    public var onLog: (@Sendable (String) -> Void)?
 
     /// The subtitle playlist itself, when already known (skips reading the master playlist).
     public var playlist: URL?
@@ -34,17 +36,35 @@ public struct HLSSubtitleFeed: Sendable {
 
     /// The subtitle playlist's URL, or nil when the stream has no subtitle track.
     public func subtitlePlaylist() async throws -> URL? {
+        try await renditions().subtitles
+    }
+
+    /// The master playlist's subtitle playlist and its first video variant (either may be nil).
+    ///
+    /// Playing the variant directly, instead of the master URL, avoids asking the server for the master a second
+    /// time: some servers (Plex) start the stream over when the master is asked for again.
+    public func renditions() async throws -> (subtitles: URL?, video: URL?) {
         let text = try await get(master)
+        var video: URL?
+        var afterStreamInf = false
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#EXT-X-STREAM-INF") { afterStreamInf = true; continue }
+            if afterStreamInf, !line.isEmpty, !line.hasPrefix("#") {
+                video = URL(string: line, relativeTo: master)?.absoluteURL
+                break
+            }
+        }
         var options: [(lang: String, uri: String)] = []
         for line in text.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-MEDIA:") {
             let attrs = Self.attributes(String(line.dropFirst("#EXT-X-MEDIA:".count)))
             guard attrs["TYPE"] == "SUBTITLES", let uri = attrs["URI"] else { continue }
             options.append(((attrs["LANGUAGE"] ?? "").lowercased(), uri))
         }
-        guard !options.isEmpty else { return nil }
+        guard !options.isEmpty else { return (nil, video) }
         let want = language.map { Self.languageCodes($0) } ?? []
         let pick = options.first { want.contains($0.lang) } ?? options[0]
-        return URL(string: pick.uri, relativeTo: master)?.absoluteURL
+        return (URL(string: pick.uri, relativeTo: master)?.absoluteURL, video)
     }
 
     /// Fetch segments in order from the one playing at `fromMs`, calling `onCues` for each. Segments the server
@@ -56,14 +76,22 @@ public struct HLSSubtitleFeed: Sendable {
     public func start(fromMs: Int = 0, position: (@Sendable () async -> Int)? = nil,
                       onCues: @escaping @Sendable ([Cue]) -> Void) -> Task<Void, Never> {
         Task {
-            guard let playlistURL = try? await (playlist != nil ? playlist : subtitlePlaylist()) else { return }
+            let log = onLog ?? { _ in }
+            guard let playlistURL = try? await (playlist != nil ? playlist : subtitlePlaylist()) else {
+                log("no subtitle playlist")
+                return
+            }
             var next = 0
             var positioned = false
             while !Task.isCancelled {
-                guard let (segments, ended) = try? await segmentList(playlistURL) else {
+                let listed: ([Segment], Bool)
+                do { listed = try await segmentList(playlistURL) } catch {
+                    log("subtitle playlist failed: \(Self.describe(error))")
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     continue
                 }
+                let (segments, ended) = listed
+                if !positioned { log("subtitle playlist: \(segments.count) pieces, complete \(ended)") }
                 if !positioned {
                     next = segments.firstIndex(where: { $0.endMs > fromMs }) ?? 0
                     positioned = true
@@ -85,8 +113,15 @@ public struct HLSSubtitleFeed: Sendable {
                         }
                     }
                     let seg = segments[next]
-                    if let body = try? await get(seg.url) {
+                    let fetched: String?
+                    do { fetched = try await get(seg.url) } catch {
+                        fetched = nil
+                        if tries % 10 == 0 { log("piece \(next) (\(seg.startMs / 1000)s) failed: \(Self.describe(error))") }
+                    }
+                    if let body = fetched {
                         var cues = Factrack.parseSubtitles(body)
+                        log("piece \(next) (\(seg.startMs / 1000)s): \(body.utf8.count) bytes, \(cues.count) cues"
+                            + (cues.first.map { ", first at \($0.startMs / 1000)s: \($0.text.prefix(40))" } ?? ""))
                         if offsetMs != 0 {
                             cues = cues.map { Cue(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs,
                                                   text: $0.text, lines: $0.lines) }
@@ -133,6 +168,12 @@ public struct HLSSubtitleFeed: Sendable {
             throw FactrackError.http(http.statusCode)
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// An error without its URL (stream URLs can carry sign-in tokens).
+    static func describe(_ error: Error) -> String {
+        if let e = error as? URLError { return "network error \(e.code.rawValue)" }
+        return error.localizedDescription
     }
 
     static func attributes(_ s: String) -> [String: String] {
