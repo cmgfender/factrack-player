@@ -5,7 +5,7 @@ import FactrackPlex
 
 // A headless check of playback + fitting against a real Plex server, for developers:
 //
-//   swift run FactrackProbe <ratingKey> [seconds to seek to, e.g. 480 2700 1200] [--mode early|keep|variant]
+//   swift run FactrackProbe <ratingKey> [seconds to seek to, e.g. 480 2700 1200] [--mode early|keep|variant] [--watch seconds]
 //
 // Modes (how Plex's subtitle choice is handled):
 //   early    put it back as soon as the stream starts, and play the stream's master playlist (the default)
@@ -23,8 +23,13 @@ if let i = args.firstIndex(of: "--mode"), i + 1 < args.count {
     mode = args[i + 1]
     args.removeSubrange(i...(i + 1))
 }
+var watchSeconds = 25
+if let i = args.firstIndex(of: "--watch"), i + 1 < args.count {
+    watchSeconds = Int(args[i + 1]) ?? 25
+    args.removeSubrange(i...(i + 1))
+}
 guard let ratingKey = args.first, ["early", "keep", "variant"].contains(mode) else {
-    print("usage: FactrackProbe <plex ratingKey> [seek seconds...] [--mode early|keep|variant]")
+    print("usage: FactrackProbe <plex ratingKey> [seek seconds...] [--mode early|keep|variant] [--watch seconds]")
     exit(2)
 }
 let seeks = args.dropFirst().compactMap(Double.init)
@@ -88,11 +93,11 @@ func run() async {
                 + "fitted \(session.isFitted), matched \(st?.anchored ?? 0), notes ready \(session.track.notes.count)")
         }
 
-        await watch(25, "From the start")
+        await watch(watchSeconds, "From the start")
         for s in seeks {
             await player.seek(to: CMTime(seconds: s, preferredTimescale: 600))
             log("Seeked to \(Int(s))s")
-            await watch(25, "After seek to \(Int(s))s")
+            await watch(watchSeconds, "After seek to \(Int(s))s")
         }
         log("Notes shown: \(shown)")
         log("Final: \(trivia.summary)")
