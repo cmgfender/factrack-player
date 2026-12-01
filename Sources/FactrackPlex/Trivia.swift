@@ -1,0 +1,119 @@
+import Foundation
+import Factrack
+
+/// What the person chose about trivia. Every app keeps these its own way and passes them in.
+public struct TriviaSettings: Sendable {
+    /// Optional self-hosted Factrack server.
+    public var factrackServer: String = ""
+    /// With a server: ask only it, or it first and then the community (ignored without a server).
+    public var source: FactrackSource.Mode = .both
+    /// Where community tracks are downloaded from.
+    public var trackBase: String = FactrackClient.dist.absoluteString
+    public var level: Factrack.Level = .medium
+    public var noteSet: Factrack.NoteSet = .all
+    public var language: String = "en"
+
+    public init() {}
+}
+
+/// The trivia for one Plex item: a Factrack session plus where it came from.
+public struct Trivia: Sendable {
+    public var session: FactrackSession
+    /// The notes are the sample built into the app (the community files weren't reachable).
+    public var isSample: Bool
+    public var isDemo: Bool
+
+    public init(session: FactrackSession, isSample: Bool = false, isDemo: Bool = false) {
+        self.session = session; self.isSample = isSample; self.isDemo = isDemo
+    }
+
+    public var summary: String {
+        let n = session.unfitted.notes.count
+        let count = n == 1 ? "1 note" : "\(n) notes"
+        if isDemo { return "\(count) (demo)" }
+        let from = session.origin == .server ? "from your Factrack server"
+            : isSample ? "from the sample built into this app" : "from the community tracks"
+        var s = "\(count) \(from)"
+        if session.isFitted {
+            if session.origin == .server && session.stats == nil {
+                s += ", fitted to this file by the server"
+            } else if let st = session.stats {
+                s += ", lining up with this copy (\(st.anchored) matched so far"
+                    + (st.hidden.isEmpty ? ")" : ", \(st.hidden.count) hidden)")
+            }
+        } else {
+            s += ", at the reference copy's times until this copy's subtitles arrive"
+        }
+        return s
+    }
+}
+
+public enum TriviaLoader {
+    struct NoTrivia: LocalizedError {
+        var reason: String
+        var errorDescription: String? { reason }
+    }
+
+    /// Server first when there is one (it knows the exact file), then the community repository, then the sample.
+    public static func load(item: PlexItem, plex: PlexServer, app: TriviaSettings) async throws -> Trivia {
+        // Which title is this? Movies by their own IMDb id, episodes by the show's id + season/episode.
+        var imdb = item.imdb
+        var season: Int?, episode: Int?
+        if item.type == "episode" {
+            season = item.parentIndex; episode = item.index
+            if let show = item.grandparentRatingKey { imdb = try? await plex.metadata(show)?.imdb }
+        }
+        let serverURL = URL(string: app.factrackServer.trimmingCharacters(in: .whitespaces))
+        let hasServer = !(app.factrackServer.trimmingCharacters(in: .whitespaces).isEmpty) && serverURL != nil
+        let community = FactrackClient(base: URL(string: app.trackBase) ?? FactrackClient.dist)
+        let source = FactrackSource(mode: hasServer ? app.source : .community, server: hasServer ? serverURL : nil,
+                                    community: community)
+        let what = WhatsPlaying(imdb: imdb, season: season, episode: episode, plexRatingKey: item.ratingKey)
+
+        var trivia: Trivia?
+        var problem: String?
+        do {
+            if let s = try await FactrackSession.load(what, source: source, set: app.noteSet, level: app.level,
+                                                      lang: app.language) {
+                trivia = Trivia(session: s)
+            }
+        } catch {
+            problem = error.localizedDescription
+        }
+        if trivia == nil, source.mode != .server, let imdb,
+           let sample = Samples.bundle(imdb: imdb, season: season, episode: episode) {
+            let track = Factrack.compile(sample, set: app.noteSet, level: app.level, lang: app.language)
+            trivia = Trivia(session: FactrackSession(reference: track, bundle: sample), isSample: true)
+        }
+        guard let trivia else {
+            if imdb == nil { throw NoTrivia(reason: "Plex has no IMDb id for this item, so its notes can't be found.") }
+            throw NoTrivia(reason: problem ?? "Nobody has written notes for this title yet (\(imdb!)).")
+        }
+        // A sidecar subtitle file Plex hands out whole fits the notes right away.
+        if !trivia.session.isFitted, let srt = await plex.dialogueSubtitles(for: item, lang: app.language) {
+            trivia.session.addSubtitles(srt)
+        }
+        return trivia
+    }
+}
+
+/// Tracks shipped inside the app, so it can be tried before the community files are reachable.
+public enum Samples {
+    public static func bundle(imdb: String, season: Int?, episode: Int?) -> TitleBundle? {
+        var name = imdb
+        if let season, let episode { name += String(format: "-s%02de%02d", season, episode) }
+        guard let url = Bundle.module.url(forResource: name, withExtension: "bundle.json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(TitleBundle.self, from: data)
+    }
+
+    public static var demoTrack: Track {
+        let url = Bundle.module.url(forResource: "demo", withExtension: "track.json")!
+        return try! JSONDecoder().decode(Track.self, from: Data(contentsOf: url))
+    }
+
+    public static var demo: Trivia { Trivia(session: FactrackSession(reference: demoTrack), isDemo: true) }
+
+    /// Apple's public HLS test stream, used by the demo so the overlay can be tried without Plex.
+    public static let demoVideo = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8")!
+}

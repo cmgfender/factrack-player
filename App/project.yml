@@ -1,0 +1,48 @@
+# Xcode project for the tvOS app. Generate it with:  brew install xcodegen && xcodegen generate
+name: FactrackPlayer
+options:
+  bundleIdPrefix: io.github.cmgfender
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  Factrack:
+    path: ..
+targets:
+  FactrackPlayer:
+    type: application
+    platform: tvOS
+    sources:
+      - path: FactrackPlayer
+    dependencies:
+      - package: Factrack
+        product: Factrack
+      - package: Factrack
+        product: FactrackPlex
+    info:
+      path: FactrackPlayer/Info.plist
+      properties:
+        CFBundleDisplayName: Factrack
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UIRequiredDeviceCapabilities: [arm64]
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Factrack Player connects to your Plex and Factrack servers on your network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.cmgfender.factrack-player
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "3"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+schemes:
+  FactrackPlayer:
+    build:
+      targets:
+        FactrackPlayer: all
+    run:
+      config: Debug

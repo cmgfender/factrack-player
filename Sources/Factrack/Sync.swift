@@ -1,0 +1,219 @@
+import Foundation
+
+extension Factrack {
+    // MARK: - Matching dialogue lines
+
+    static let foldFrom = "ςàáâãäåçèéêëìíîïñòóôõöùúûüýÿāăąćĉċčďēĕėęěĝğġģĥĩīĭįĵķĺļľŀńņňŉōŏőŕŗřśŝşšţťũūŭůűųŵŷźżžſơưǎǐǒǔǖǘǚǜǟǡǧǩǫǭǰǵǹǻ"
+        + "ȁȃȅȇȉȋȍȏȑȓȕȗșțȟȧȩȫȭȯȱȳ"
+    static let foldTo = "σaaaaaaceeeeiiiinooooouuuuyyaaaccccdeeeeegggghiiiijkllllnnnnooorrrssssttuuuuuuwyzzzsouaiouuuuuaagkoojgnaaaeeiioorruusthaeooooy"
+
+    static let foldMap: [Unicode.Scalar: Unicode.Scalar] = {
+        var m: [Unicode.Scalar: Unicode.Scalar] = [:]
+        for (a, b) in zip(foldFrom.unicodeScalars, foldTo.unicodeScalars) { m[a] = b }
+        return m
+    }()
+
+    static func isLetterOrDigit(_ s: Unicode.Scalar) -> Bool {
+        switch s.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Chinese and Japanese characters: each counts as a word when matching (SPEC 2, "Wide scripts").
+    static let wideRanges: [ClosedRange<UInt32>] = [
+        0x2E80...0x2FFF, 0x3001...0x303F, 0x3040...0x31FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+        0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF, 0x20000...0x3FFFF,
+    ]
+
+    static func isWide(_ s: Unicode.Scalar) -> Bool { wideRanges.contains { $0.contains(s.value) } }
+
+    /// Words of a line for matching: lowercase, accents folded, anything but letters and digits is a space, and
+    /// each wide (Chinese or Japanese) character a word of its own.
+    public static func normalize(_ text: String) -> [String] {
+        var out = String.UnicodeScalarView()
+        for low in text.lowercased().unicodeScalars {
+            let f = foldMap[low] ?? low
+            if !isLetterOrDigit(f) {
+                out.append(" ")
+            } else if isWide(f) {
+                out.append(" "); out.append(f); out.append(" ")
+            } else {
+                out.append(f)
+            }
+        }
+        return String(out).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    }
+
+    /// Do two subtitle lines say the same thing? Tolerates splits, small rewordings and punctuation.
+    public static func similar(_ a: String, _ b: String) -> Bool {
+        let wa = normalize(a), wb = normalize(b)
+        if wa.isEmpty || wb.isEmpty { return false }
+        if wa == wb { return true }
+        let (short, long) = wa.count <= wb.count ? (wa, wb) : (wb, wa)
+        if short.count < 3 { return false }
+        if (" " + long.joined(separator: " ") + " ").contains(" " + short.joined(separator: " ") + " ") { return true }
+        var pool: [String: Int] = [:]
+        for w in long { pool[w, default: 0] += 1 }
+        var common = 0
+        for w in short where (pool[w] ?? 0) > 0 {
+            pool[w]! -= 1
+            common += 1
+        }
+        if short.count >= 4 && common * 10 >= 9 * short.count { return true }
+        return common * 2 * 10 >= 8 * (short.count + long.count)
+    }
+
+    // MARK: - Fitting to a copy
+
+    static let agreeMs = 1500      // neighbouring shifts this close count as the same shift
+    static let windowMs = 15 * 60_000  // look for an anchor line this far either side of where it's expected
+    static let joinGapMs = 1500    // two back-to-back cues this close may be one line split in two
+    static let wrongLineMs = 10_000  // a match this far off from both (agreeing) neighbours found the wrong copy
+    /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
+    static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
+
+    static func candidates(_ cues: [Cue]) -> [[(Int, String)]] {
+        let singles = cues.map { ($0.startMs, $0.text) }
+        var pairs: [(Int, String)] = []
+        if cues.count > 1 {
+            for i in 0..<(cues.count - 1) where cues[i + 1].startMs - cues[i].endMs <= joinGapMs {
+                pairs.append((cues[i].startMs, cues[i].text + " " + cues[i + 1].text))
+            }
+        }
+        return [singles, pairs]
+    }
+
+    enum Found: Equatable { case one(Int), many, none }
+
+    /// Where this copy says `text`, within 15 minutes of `expected`: single cues first, then joined pairs.
+    /// A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`.
+    static func match(_ text: String, expected: Int, groups: [[(Int, String)]]) -> Found {
+        for group in groups {
+            var hits = Set<Int>()
+            for (start, line) in group where abs(start - expected) <= windowMs && similar(text, line) {
+                hits.insert(start)
+            }
+            if hits.count == 1 { return .one(hits.first!) }
+            if !hits.isEmpty { return .many }
+        }
+        return .none
+    }
+
+    static func anchors(_ note: Note) -> [(String, Int)] {
+        var out: [(String, Int)] = []
+        if let a = note.anchor {
+            out.append((a.text, a.cueStartMs ?? note.startMs))
+            for x in a.near ?? [] {
+                if let ms = x.cueStartMs { out.append((x.text, ms)) }
+            }
+        }
+        return out.filter { !$0.0.isEmpty }
+    }
+
+    /// Python-style floor division.
+    static func floorDiv(_ a: Int, _ b: Int) -> Int {
+        let q = a / b
+        return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q
+    }
+
+    static func scaled(_ ms: Int, _ speed: Double) -> Int { Int(Double(ms) * speed) }
+
+    /// Fit a compiled track to this copy using its own dialogue subtitles (from `parseSRT`).
+    ///
+    /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene.
+    public static func sync(_ track: Track, cues: [Cue]) -> (track: Track, stats: SyncStats) {
+        var out = track
+        let notes = track.notes.sorted(by: byStartThenID)
+        let groups = candidates(cues)
+        var found: [Int: (ref: Int, at: Int)] = [:]
+        var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
+        for (i, n) in notes.enumerated() {
+            var kinds: [Found] = []
+            for (text, refMs) in anchors(n) {
+                let kind = match(text, expected: refMs, groups: groups)
+                kinds.append(kind)
+                if case .one(let at) = kind {
+                    found[i] = (refMs, at)
+                    break
+                }
+            }
+            if kinds.count > 1 && kinds.allSatisfy({ $0 == .none }) { absent.insert(i) }
+        }
+
+        // Speed: the candidate under which neighbouring matched lines jump least often (a jump is an added or
+        // cut scene), then with the smallest overall spread. Without matches, the runtimes decide.
+        let speed: Double
+        if !found.isEmpty {
+            let order = found.keys.sorted()
+            func fit(_ sp: Double) -> (Int, Int, Int) {
+                let offs = order.map { found[$0]!.at - scaled(found[$0]!.ref, sp) }
+                let jumps = zip(offs, offs.dropFirst()).filter { abs($0 - $1) > agreeMs }.count
+                return (jumps, offs.max()! - offs.min()!, speeds.firstIndex(of: sp)!)
+            }
+            speed = speeds.min { fit($0) < fit($1) }!
+        } else {
+            let ref = track.reference?.runtimeMs
+            var ratio = 1.0
+            if let ref, ref != 0, let last = cues.last { ratio = Double(last.endMs) / Double(ref) }
+            speed = speeds.first { abs(ratio - $0) <= 0.01 } ?? 1.0
+        }
+
+        var offsets: [Int: Int] = [:]
+        for (i, f) in found { offsets[i] = f.at - scaled(f.ref, speed) }
+        // A match that disagrees with both neighbours, while they agree with each other, found the wrong copy of a
+        // repeated line: drop it, and the note borrows its neighbours' shift instead.
+        let order = offsets.keys.sorted()
+        var wrong = Set<Int>()
+        if order.count >= 3 {
+            for k in 1..<(order.count - 1) {
+                let p = offsets[order[k - 1]]!, m = offsets[order[k]]!, q = offsets[order[k + 1]]!
+                if abs(p - q) <= agreeMs && abs(m - p) > wrongLineMs && abs(m - q) > wrongLineMs { wrong.insert(order[k]) }
+            }
+        }
+        for i in wrong { offsets[i] = nil }
+        let matched = offsets.keys.sorted()
+        let uniform = !matched.isEmpty && (offsets.values.max()! - offsets.values.min()! <= agreeMs)
+        var kept: [Note] = []
+        var hidden: [String] = []
+        for (i, var n) in notes.enumerated() {
+            let shift: Int, method: String
+            if let o = offsets[i] {
+                shift = o; method = "anchor"
+            } else if !matched.isEmpty && absent.contains(i) {  // the copy has the scenes around it, not this one
+                hidden.append(n.id)
+                continue
+            } else if !matched.isEmpty {
+                let before = matched.last { $0 < i }
+                let after = matched.first { $0 > i }
+                let sides = [before, after].compactMap { $0 }.map { offsets[$0]! }
+                if sides.count == 2 && abs(sides[0] - sides[1]) <= agreeMs {
+                    shift = floorDiv(sides[0] + sides[1], 2)
+                } else if sides.count == 1 && uniform {
+                    shift = sides[0]
+                } else {  // the shift changes around this note: a scene was added or cut here
+                    hidden.append(n.id)
+                    continue
+                }
+                method = "neighbour"
+            } else {
+                shift = 0; method = "scaled"
+            }
+            n.startMs = max(0, scaled(n.startMs, speed) + shift)
+            n.sync = SyncInfo(method: method)
+            kept.append(n)
+        }
+        out.notes = kept
+        if let last = cues.last {
+            var ref = out.reference ?? Reference()
+            ref.runtimeMs = last.endMs
+            out.reference = ref
+        }
+        let stats = SyncStats(notes: kept.count, anchored: offsets.count, hidden: hidden,
+                              speed: (speed * 10000).rounded() / 10000)
+        return (out, stats)
+    }
+}

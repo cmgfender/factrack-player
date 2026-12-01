@@ -1,0 +1,177 @@
+import Foundation
+
+/// Where notes come from: your own Factrack server, the community repository, or both.
+public struct FactrackSource: Sendable {
+    public enum Mode: String, CaseIterable, Codable, Sendable {
+        /// Only the community repository. Needs no server; notes are fitted on the device.
+        case community
+        /// Only your Factrack server, which fits notes to the exact file.
+        case server
+        /// The server when it has the title, else the community repository.
+        case both
+    }
+
+    public var mode: Mode
+    public var server: URL?
+    public var community: FactrackClient
+
+    /// Community only: works out of the box, no server.
+    public static let community = FactrackSource(mode: .community)
+
+    public init(mode: Mode = .both, server: URL? = nil, community: FactrackClient = FactrackClient()) {
+        self.mode = mode
+        self.server = server
+        self.community = community
+    }
+}
+
+/// What's playing, in whatever ids the player has.
+public struct WhatsPlaying: Sendable {
+    /// The movie's IMDb id, or the show's for an episode.
+    public var imdb: String?
+    public var season: Int?
+    public var episode: Int?
+    /// The Plex item's ratingKey, when the player plays from Plex (lets a Factrack server fit to that exact file).
+    public var plexRatingKey: String?
+
+    public init(imdb: String? = nil, season: Int? = nil, episode: Int? = nil, plexRatingKey: String? = nil) {
+        self.imdb = imdb; self.season = season; self.episode = episode; self.plexRatingKey = plexRatingKey
+    }
+}
+
+/// The trivia for one playback, with or without a server. The two-line integration:
+///
+///     let trivia = try await FactrackSession.load(WhatsPlaying(imdb: "tt0111161"))
+///     trivia?.notes(at: positionMs)               // what to show now
+///
+/// Without a server, notes start at the reference copy's times. Give the session the copy's own dialogue
+/// subtitles, all at once or piece by piece as a stream delivers them, and it lines the notes up with this copy:
+///
+///     trivia?.addSubtitles(srtOrWebVTTText)      // any time, as often as you like
+///
+/// With a Factrack server (source `.server` or `.both`), notes arrive already fitted to the file.
+public final class FactrackSession: @unchecked Sendable {
+    public enum Origin: String, Sendable {
+        case server, community
+    }
+
+    /// Notes to show right now (fitted as far as the subtitles seen so far allow).
+    public var track: Track { lock.withLock { current } }
+    /// The notes at the reference copy's times, before any fitting.
+    public var unfitted: Track { lock.withLock { reference } }
+    /// Where the notes came from.
+    public let origin: Origin
+    /// True once the notes are lined up with this copy (by the server, or from its subtitles).
+    public var isFitted: Bool { lock.withLock { fittedByServer || !cues.isEmpty } }
+    /// How the last fit went (nil before any subtitles).
+    public var stats: SyncStats? { lock.withLock { lastStats } }
+    /// Everything written for the title, when it came from the community (lets an app change level instantly).
+    public let bundle: TitleBundle?
+    /// Called (on any thread) whenever `track` changes.
+    public var onChange: (@Sendable (Track) -> Void)?
+
+    private let lock = NSLock()
+    private var reference: Track
+    private var current: Track
+    private var cues: [Cue] = []
+    private var cueKeys = Set<String>()
+    private var lastStats: SyncStats?
+    private let fittedByServer: Bool
+    /// The MPEG-TS time (90 kHz) of the copy's start, for HLS WebVTT segments (SPEC 6.1). Plex: the default.
+    public let tsZero: Int
+
+    public init(reference: Track, origin: Origin = .community, fittedByServer: Bool = false, bundle: TitleBundle? = nil,
+                tsZero: Int = 900_000) {
+        self.tsZero = tsZero
+        self.reference = reference
+        self.current = reference
+        self.origin = origin
+        self.fittedByServer = fittedByServer
+        self.bundle = bundle
+    }
+
+    /// Find the trivia for what's playing. Nil when nobody has written notes for it.
+    public static func load(_ what: WhatsPlaying, source: FactrackSource = FactrackSource(),
+                            set: Factrack.NoteSet = .official, level: Factrack.Level = .medium,
+                            lang: String = Factrack.defaultLanguage) async throws -> FactrackSession? {
+        var serverError: Error?
+        if source.mode != .community, let url = source.server {
+            let server = FactrackServer(base: url)
+            do {
+                if let key = what.plexRatingKey,
+                   let r = try await server.notes(plexRatingKey: key, set: set, level: level, lang: lang) {
+                    // Fitted to the exact Plex file when the server could read its subtitles.
+                    return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false)
+                }
+                if let imdb = what.imdb,
+                   let t = try await server.track(imdb: imdb, season: what.season, episode: what.episode,
+                                                  source: source.mode, set: set, level: level, lang: lang) {
+                    return FactrackSession(reference: t, origin: .server)
+                }
+            } catch {
+                serverError = error
+            }
+        }
+        if source.mode == .server {
+            if let serverError { throw serverError }
+            return nil
+        }
+        guard let imdb = what.imdb else { return nil }
+        guard let bundle = try await source.community.bundle(imdb: imdb, season: what.season, episode: what.episode)
+        else { return nil }
+        return FactrackSession(reference: Factrack.compile(bundle, set: set, level: level, lang: lang), bundle: bundle)
+    }
+
+    /// Notes on screen at `ms`.
+    public func notes(at ms: Int) -> [Note] { track.notes(at: ms) }
+
+    /// Feed the copy's dialogue subtitles (SRT or WebVTT text, a whole file or one segment of a stream).
+    public func addSubtitles(_ text: String) { addCues(Factrack.parseSubtitles(text, tsZero: tsZero)) }
+
+    /// Feed dialogue cues. Re-fits every note against all the cues seen so far. Ignored when the server fitted.
+    public func addCues(_ new: [Cue]) {
+        guard !fittedByServer, !new.isEmpty else { return }
+        let changed: Track? = lock.withLock {
+            var added = false
+            for c in new where cueKeys.insert("\(c.startMs)|\(c.endMs)|\(c.text)").inserted {
+                cues.append(c)
+                added = true
+            }
+            guard added else { return nil }
+            // By start, then end, in arrival order where both tie (a stable sort).
+            cues = cues.enumerated().sorted { a, b in
+                (a.element.startMs, a.element.endMs, a.offset) < (b.element.startMs, b.element.endMs, b.offset)
+            }.map(\.element)
+            let fitted = refit()
+            guard fitted.notes != current.notes else { return nil }
+            current = fitted
+            return current
+        }
+        if let changed { onChange?(changed) }
+    }
+
+    /// Fit to every cue so far, keeping only notes that start before the end of the last cue received: later
+    /// notes appear once their dialogue arrives. Call with the lock held.
+    private func refit() -> Track {
+        let r = Factrack.sync(reference, cues: cues)
+        lastStats = r.stats
+        var t = r.track
+        let lastEnd = cues.map(\.endMs).max() ?? 0
+        t.notes = t.notes.filter { $0.startMs <= lastEnd }
+        return t
+    }
+
+    /// Switch to another set, level or language without downloading again (community notes only).
+    /// Returns false when the notes came from a server (ask it again instead).
+    @discardableResult
+    public func change(set: Factrack.NoteSet, level: Factrack.Level, lang: String = Factrack.defaultLanguage) -> Bool {
+        guard let bundle else { return false }
+        let t: Track = lock.withLock {
+            reference = Factrack.compile(bundle, set: set, level: level, lang: lang)
+            current = cues.isEmpty ? reference : refit()
+            return current
+        }
+        onChange?(t)
+        return true
+    }
+}
