@@ -181,6 +181,7 @@ struct MacDetail: View {
     @State private var loading = true
     @State private var proof: Note?
     @State private var playError: String?
+    @State private var version = 0
 
     var body: some View {
         let shown = full ?? item
@@ -204,15 +205,16 @@ struct MacDetail: View {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill").foregroundStyle(.tint)
                             if loading { Text("Looking for trivia…") }
-                            else if let trivia { Text(trivia.summary) }
+                            else if let trivia { Text(trivia.summary).id(version) }
                             else { Text(triviaError ?? "No trivia for this title.") }
                         }
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     }
                 }
-                if let trivia, !trivia.track.notes.isEmpty {
-                    MacNotesList(track: trivia.track, proof: $proof)
+                if let trivia, !trivia.session.unfitted.notes.isEmpty {
+                    MacNotesList(track: trivia.session.unfitted, proof: $proof)
+                        .id(version)
                 }
             }
             .padding(28)
@@ -228,8 +230,12 @@ struct MacDetail: View {
         guard let server = model.server, let full else { return }
         Task {
             do {
-                let req = PlayRequest(url: try await server.playURL(for: full), title: full.title)
-                if let trivia { model.pending[req.id] = trivia }
+                // Carry the file's subtitles in the stream so notes can be lined up without a server.
+                let needsSubs = trivia.map { !$0.session.isFitted } ?? false
+                let pb = try await server.playback(for: full, subtitlesFor: needsSubs ? model.language : nil)
+                let req = PlayRequest(url: pb.url, title: full.title)
+                model.pending[req.id] = PendingPlay(trivia: trivia, subtitlesInStream: pb.subtitlesInStream,
+                                                    finish: pb.finish)
                 playError = nil
                 openWindow(value: req)
             } catch {
@@ -253,8 +259,8 @@ struct MacDetail: View {
     }
 
     private func relevel() {
-        if let t = trivia?.recompiled(set: model.noteSet, level: model.level, lang: model.language) {
-            trivia = t
+        if let trivia, trivia.session.change(set: model.noteSet, level: model.level, lang: model.language) {
+            version += 1
         } else {
             Task { await load() }
         }
@@ -337,6 +343,11 @@ struct MacSettings: View {
         Form {
             Picker("How much trivia", selection: $model.level) {
                 ForEach(Factrack.Level.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Picker("With a Factrack server, use", selection: $model.source) {
+                Text("The server, then the community").tag(FactrackSource.Mode.both)
+                Text("Only the server").tag(FactrackSource.Mode.server)
+                Text("Only the community (ignore the server)").tag(FactrackSource.Mode.community)
             }
             Picker("Which notes", selection: $model.noteSet) {
                 Text("Official (checked by the community)").tag(Factrack.NoteSet.official)

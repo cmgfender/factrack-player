@@ -14,9 +14,13 @@ struct PlayerScreen: View {
     let url: URL
     let trivia: Trivia?
     var startMs = 0
+    /// The HLS stream carries the file's subtitles, for lining notes up without a server.
+    var subtitlesInStream = false
+    var finish: @Sendable () async -> Void = {}
 
     var body: some View {
-        PlayerController(url: url, trivia: trivia, app: app, startMs: startMs)
+        PlayerController(url: url, trivia: trivia, app: app, startMs: startMs, subtitlesInStream: subtitlesInStream,
+                         finish: finish)
             .ignoresSafeArea()
             .onExitCommand { dismiss() }
     }
@@ -36,14 +40,31 @@ struct PlayerController: UIViewControllerRepresentable {
     let trivia: Trivia?
     let app: AppModel
     let startMs: Int
+    let subtitlesInStream: Bool
+    let finish: @Sendable () async -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(app: app, trivia: trivia) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         let player = AVPlayer(url: url)
+        player.appliesMediaSelectionCriteriaAutomatically = false
         vc.player = player
+        context.coordinator.finish = finish
         context.coordinator.attach(to: vc)
+        if subtitlesInStream, let session = trivia?.session, !session.isFitted {
+            // No server did the fitting: read this copy's subtitles from the stream as Plex makes it.
+            context.coordinator.feed = HLSSubtitleFeed(master: url, language: app.language).start(fromMs: startMs) { cues in
+                session.addCues(cues)
+            }
+        }
+        // The subtitles are in the stream for fitting, not for showing: keep them off screen.
+        Task { @MainActor in
+            if let item = player.currentItem,
+               let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
+                item.select(nil, in: group)
+            }
+        }
         if startMs > 0 { player.seek(to: CMTime(value: CMTimeValue(startMs), timescale: 1000)) }
         player.play()
         return vc
@@ -54,6 +75,10 @@ struct PlayerController: UIViewControllerRepresentable {
     static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
         vc.player?.pause()
         coordinator.observer = nil
+        coordinator.feed?.cancel()
+        coordinator.trivia?.session.onChange = nil
+        let finish = coordinator.finish
+        Task { await finish() }
     }
 
     @MainActor
@@ -62,6 +87,8 @@ struct PlayerController: UIViewControllerRepresentable {
         var trivia: Trivia?
         let overlay = OverlayModel()
         var observer: FactrackPlaybackObserver?
+        var feed: Task<Void, Never>?
+        var finish: @Sendable () async -> Void = {}
         weak var vc: AVPlayerViewController?
         private var hosts: [UIViewController] = []
 
@@ -90,11 +117,17 @@ struct PlayerController: UIViewControllerRepresentable {
             vc.customInfoViewControllers = [info]
             hosts = [host, info]
 
-            if let track = trivia?.track {
-                observer = FactrackPlaybackObserver(player: player, track: track) { [weak self] note in
+            if let trivia {
+                observer = FactrackPlaybackObserver(player: player, track: trivia.session.track) { [weak self] note in
                     guard let self else { return }
                     self.overlay.note = self.overlay.enabled ? note : nil
                     if let note { self.overlay.lastNote = note }
+                }
+                trivia.session.onChange = { [weak self] track in
+                    Task { @MainActor in
+                        self?.observer?.track = track
+                        self?.overlay.status = trivia.summary
+                    }
                 }
             }
             rebuildMenu()
@@ -109,7 +142,7 @@ struct PlayerController: UIViewControllerRepresentable {
                     self?.rebuildMenu()
                 },
             ]
-            let canRelevel = trivia?.bundle != nil
+            let canRelevel = trivia?.session.bundle != nil
             for level in Factrack.Level.allCases {
                 let on = overlay.enabled && level == app.level
                 items.append(UIAction(title: level.title, attributes: canRelevel || level == app.level ? [] : .disabled,
@@ -122,11 +155,8 @@ struct PlayerController: UIViewControllerRepresentable {
 
         private func choose(_ level: Factrack.Level) {
             overlay.enabled = true
-            if level != app.level, let t = trivia?.recompiled(set: app.noteSet, level: level, lang: app.language) {
+            if level != app.level, let trivia, trivia.session.change(set: app.noteSet, level: level, lang: app.language) {
                 app.level = level
-                trivia = t
-                observer?.track = t.track
-                overlay.status = t.summary
             }
             rebuildMenu()
         }
@@ -208,7 +238,7 @@ struct TriviaInfoPanel: View {
 struct DemoPlayerScreen: View {
     var body: some View {
         PlayerScreen(url: Samples.demoVideo,
-                     trivia: Trivia(track: Samples.demoTrack, origin: .demo, fitted: false, stats: nil))
+                     trivia: Samples.demo)
     }
 }
 

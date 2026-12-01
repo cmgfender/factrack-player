@@ -91,6 +91,28 @@ public struct FactrackServer: Sendable {
     }
 }
 
+extension FactrackServer {
+    /// A title's track from the server, for any player (no Plex needed). Timed to the reference copy, or to the
+    /// server's own copy for titles it has; fit it on the device with `Factrack.sync` or a `FactrackSession`.
+    public func track(imdb: String, season: Int? = nil, episode: Int? = nil, source: FactrackSource.Mode = .both,
+                      set: Factrack.NoteSet = .official, level: Factrack.Level = .medium,
+                      lang: String = Factrack.defaultLanguage) async throws -> Track? {
+        let path = FactrackClient.titlePath(imdb: imdb, season: season, episode: episode)
+        var comps = URLComponents(url: base.appendingPathComponent("api/v1/tracks/\(path)"),
+                                  resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "source", value: source == .community ? "both" : source.rawValue),
+                            URLQueryItem(name: "set", value: set.rawValue),
+                            URLQueryItem(name: "level", value: level.rawValue),
+                            URLQueryItem(name: "lang", value: lang)]
+        let (data, resp) = try await session.data(from: comps.url!)
+        if let http = resp as? HTTPURLResponse {
+            if http.statusCode == 404 { return nil }
+            guard (200..<300).contains(http.statusCode) else { throw FactrackError.http(http.statusCode) }
+        }
+        return try JSONDecoder().decode(Track.self, from: data)
+    }
+}
+
 public enum FactrackError: Error, LocalizedError {
     case http(Int)
 

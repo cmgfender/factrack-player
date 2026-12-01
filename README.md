@@ -61,33 +61,53 @@ In Xcode: select the FactrackPlayer target, Signing & Capabilities, pick your Te
 Apple TV (Window, Devices and Simulators; on the Apple TV: Settings, Remotes and Devices, Remote App and Devices),
 choose it as the run destination and press Run.
 
-## Add Factrack to your own Swift player
+## Add Factrack to your own player
+
+Factrack is an open standard: any player can show the notes, with or without a Factrack server. The Swift library
+is a few lines either way (the same API exists in the Python, JavaScript and Dart libraries).
 
 ```swift
 // Package.swift
 .package(url: "https://github.com/cmgfender/factrack-player", branch: "main")   // product "Factrack"
 ```
 
+**Without a server** (community notes, lined up on the device):
+
 ```swift
 import Factrack
 
-// 1. Get a track: one GET of a prebuilt file (or FactrackServer(base:).notes(plexRatingKey:) for a Plex item).
-guard let track = try await FactrackClient().track(imdb: "tt0111161", level: .medium) else { return }
+let trivia = try await FactrackSession.load(WhatsPlaying(imdb: "tt0111161"), source: .community)
 
-// 2. Optional: fit it to the copy you're playing, using its own dialogue subtitles.
-let (fitted, stats) = Factrack.sync(track, cues: Factrack.parseSRT(dialogueSRT))
+// Give it this copy's dialogue subtitles, SRT or WebVTT, whenever you have them: a whole file once,
+// or piece by piece as a stream delivers them. Notes line up with your copy as the dialogue arrives.
+trivia?.addSubtitles(subtitleText)
 
-// 3. Show the right note at the right moment.
-let watcher = FactrackPlaybackObserver(player: avPlayer, track: fitted) { note in
-    myOverlay.show(note)   // nil when nothing is showing; note.sources has the proof
-}
+// Show the note on screen.
+let watcher = FactrackPlaybackObserver(player: avPlayer, track: trivia!.track) { note in overlay.show(note) }
+trivia?.onChange = { track in Task { @MainActor in watcher.track = track } }
 ```
 
-Also: `Factrack.compile(bundle, set:level:lang:)` to pick notes yourself from a `bundle.json`,
-`Factrack.toSRT(track)` and `Factrack.toCombinedSRT(track, dialogue:)` to write subtitle files.
+If your subtitles only exist inside an HLS stream (Plex does this for subtitles embedded in the file),
+`HLSSubtitleFeed(master: streamURL).start { cues in trivia?.addCues(cues) }` reads them as they're made.
 
-The library is a port of the reference Python library in the format repository and passes the same conformance
-files (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`). Run `swift test` on a Mac.
+**With a Factrack server** (it fits notes to the exact file it knows):
+
+```swift
+let source = FactrackSource(mode: .both, server: URL(string: "http://my-server:8765"))
+let trivia = try await FactrackSession.load(WhatsPlaying(imdb: "tt0111161", plexRatingKey: key), source: source)
+// .server: only the server. .both: the server, then the community. Same session API either way.
+```
+
+Lower-level pieces, when you want them: `FactrackClient().track(...)` / `.bundle(...)`,
+`Factrack.compile(bundle, set:level:lang:)`, `Factrack.sync(track, cues:)`, `Factrack.parseSubtitles(text)`,
+`Factrack.toSRT(track)` and `Factrack.toCombinedSRT(track, dialogue:)`.
+
+The library follows the [Factrack spec](https://github.com/cmgfender/factrack/blob/main/SPEC.md) and passes its shared
+conformance files (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`). Run `swift test`.
+
+**How this player does it** (a full example): `Sources/FactrackPlex` asks Plex for an HLS stream that carries the
+file's text subtitles (Plex only includes them while that subtitle track is selected on the file, so the player
+selects it for the length of playback and puts the old choice back afterwards), then feeds them to the session.
 
 ## Project layout
 

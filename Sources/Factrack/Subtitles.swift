@@ -7,7 +7,7 @@ extension Factrack {
 
     // MARK: - Reading subtitles
 
-    private static let timeRE = try! NSRegularExpression(pattern: #"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})"#)
+    private static let timeRE = try! NSRegularExpression(pattern: #"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"#)
     private static let tagsRE = try! NSRegularExpression(pattern: #"<[^>]+>|\{\\[^}]*\}"#)
     private static let blockRE = try! NSRegularExpression(pattern: #"\r?\n\s*\r?\n"#)
 
@@ -16,16 +16,71 @@ extension Factrack {
     private static func ms(from line: String) -> Int? {
         let ns = line as NSString
         guard let m = timeRE.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        func g(_ i: Int) -> String { ns.substring(with: m.range(at: i)) }
+        func g(_ i: Int) -> String {
+            let r = m.range(at: i)
+            return r.location == NSNotFound ? "" : ns.substring(with: r)
+        }
         let frac = g(4).padding(toLength: 3, withPad: "0", startingAt: 0)
-        guard let h = Int(g(1)), let mi = Int(g(2)), let s = Int(g(3)), let f = Int(frac) else { return nil }
+        let h = Int(g(1)) ?? 0
+        guard let mi = Int(g(2)), let s = Int(g(3)), let f = Int(frac) else { return nil }
         return ((h * 60 + mi) * 60 + s) * 1000 + f
     }
 
-    /// A copy's dialogue subtitles (an .srt file's text), tags removed.
-    public static func parseSRT(_ text: String) -> [Cue] {
+    private static let entities: [String: String] = [
+        "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&apos;": "'", "&nbsp;": "\u{00A0}",
+        "&lrm;": "\u{200E}", "&rlm;": "\u{200F}",
+    ]
+    private static let entityRE = try! NSRegularExpression(pattern: #"&(?:#[xX][0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);"#)
+
+    static func decodeEntities(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        let ns = s as NSString
+        var out = ""
+        var loc = 0
+        for m in entityRE.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: loc, length: m.range.location - loc))
+            let ent = ns.substring(with: m.range)
+            if let named = entities[ent] {
+                out += named
+            } else if ent.hasPrefix("&#") {
+                let body = ent.dropFirst(2).dropLast()
+                let v = body.hasPrefix("x") || body.hasPrefix("X") ? UInt32(body.dropFirst(), radix: 16) : UInt32(body)
+                if let v, let u = Unicode.Scalar(v) { out.unicodeScalars.append(u) } else { out += ent }
+            } else {
+                out += ent
+            }
+            loc = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: loc)
+    }
+
+    /// A copy's dialogue subtitles, from SubRip (.srt) or WebVTT (.vtt) text, tags removed.
+    /// Works on a whole file or on one piece of a stream (an HLS WebVTT segment).
+    /// In an HLS WebVTT segment, `X-TIMESTAMP-MAP=LOCAL:L,MPEGTS:M` moves every cue by `-L + floor((M - tsZero) / 90)`.
+    public static func parseSubtitles(_ text: String, tsZero: Int = 900_000) -> [Cue] { parseSRT(text, tsZero: tsZero) }
+
+    private static let tsMapRE = try! NSRegularExpression(pattern: #"X-TIMESTAMP-MAP=([^\r\n]*)"#)
+
+    /// The shift an HLS WebVTT header asks for, in milliseconds.
+    static func timestampShift(_ text: String, tsZero: Int) -> Int {
+        let ns = text as NSString
+        guard let m = tsMapRE.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return 0 }
+        var local = 0, mpegts = tsZero
+        for part in ns.substring(with: m.range(at: 1)).split(separator: ",") {
+            let kv = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard kv.count == 2 else { continue }
+            if kv[0] == "LOCAL" { local = ms(from: kv[1]) ?? 0 }
+            if kv[0] == "MPEGTS" { mpegts = Int(kv[1]) ?? tsZero }
+        }
+        return -local + floorDiv(mpegts - tsZero, 90)
+    }
+
+    /// A copy's dialogue subtitles, from SubRip (.srt) or WebVTT (.vtt) text, tags removed.
+    public static func parseSRT(_ text: String, tsZero: Int = 900_000) -> [Cue] {
         var t = text
         while t.hasPrefix("\u{FEFF}") { t.removeFirst() }
+        let isVTT = t.hasPrefix("WEBVTT")
+        let shift = isVTT ? timestampShift(t, tsZero: tsZero) : 0
         t = pyStrip(t)
         let ns = t as NSString
         var blocks: [String] = []
@@ -47,11 +102,12 @@ extension Factrack {
             guard let start = ms(from: parts[0]), let end = ms(from: rest) else { continue }
             let body = lines[(ti + 1)...].map { ln -> String in
                 let nsl = ln as NSString
-                return pyStrip(tagsRE.stringByReplacingMatches(in: ln, range: NSRange(location: 0, length: nsl.length),
-                                                               withTemplate: ""))
+                let stripped = tagsRE.stringByReplacingMatches(in: ln, range: NSRange(location: 0, length: nsl.length),
+                                                               withTemplate: "")
+                return pyStrip(isVTT ? decodeEntities(stripped) : stripped)
             }.filter { !$0.isEmpty }
             if !body.isEmpty {
-                cues.append(Cue(startMs: start, endMs: end, text: body.joined(separator: " "), lines: body))
+                cues.append(Cue(startMs: start + shift, endMs: end + shift, text: body.joined(separator: " "), lines: body))
             }
         }
         return cues

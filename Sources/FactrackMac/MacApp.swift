@@ -51,9 +51,10 @@ final class MacModel {
     var level: Factrack.Level { didSet { defaults.set(level.rawValue, forKey: "level") } }
     var noteSet: Factrack.NoteSet { didSet { defaults.set(noteSet.rawValue, forKey: "noteSet") } }
     var language: String { didSet { defaults.set(language, forKey: "language") } }
+    var source: FactrackSource.Mode { didSet { defaults.set(source.rawValue, forKey: "source") } }
 
-    /// Trivia handed from a title's page to the player window it opens.
-    var pending: [UUID: Trivia] = [:]
+    /// What a title's page hands to the player window it opens.
+    var pending: [UUID: PendingPlay] = [:]
 
     init() {
         if let id = defaults.string(forKey: "clientID") {
@@ -69,6 +70,7 @@ final class MacModel {
         level = Factrack.Level(rawValue: defaults.string(forKey: "level") ?? "") ?? .medium
         noteSet = Factrack.NoteSet(rawValue: defaults.string(forKey: "noteSet") ?? "") ?? .all
         language = defaults.string(forKey: "language") ?? "en"
+        source = FactrackSource.Mode(rawValue: defaults.string(forKey: "source") ?? "") ?? .both
     }
 
     var triviaSettings: TriviaSettings {
@@ -78,6 +80,7 @@ final class MacModel {
         s.level = level
         s.noteSet = noteSet
         s.language = language
+        s.source = source
         return s
     }
 
@@ -85,6 +88,12 @@ final class MacModel {
         accountToken = nil
         server = nil
     }
+}
+
+struct PendingPlay {
+    var trivia: Trivia?
+    var subtitlesInStream = false
+    var finish: @Sendable () async -> Void = {}
 }
 
 /// What a player window plays. Codable so SwiftUI can open a window for it.
@@ -126,7 +135,7 @@ struct DemoButton: View {
     var body: some View {
         Button("Play the demo") {
             let req = PlayRequest(url: Samples.demoVideo, title: "Factrack demo")
-            model.pending[req.id] = Trivia(track: Samples.demoTrack, origin: .demo, fitted: false)
+            model.pending[req.id] = PendingPlay(trivia: Samples.demo)
             openWindow(value: req)
         }
     }

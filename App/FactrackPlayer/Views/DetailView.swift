@@ -1,5 +1,8 @@
 import SwiftUI
 import Factrack
+import FactrackPlex
+
+typealias Playback = PlexServer.Playback
 
 struct DetailView: View {
     @Environment(AppModel.self) private var app
@@ -9,7 +12,8 @@ struct DetailView: View {
     @State private var triviaError: String?
     @State private var loadingTrivia = true
     @State private var playing = false
-    @State private var playURL: URL?
+    @State private var playback: Playback?
+    @State private var version = 0
     @State private var playError: String?
 
     var body: some View {
@@ -37,8 +41,9 @@ struct DetailView: View {
                 }
                 Spacer()
             }
-            if let trivia, !trivia.track.notes.isEmpty {
-                NotesList(track: trivia.track)
+            if let trivia, !trivia.session.unfitted.notes.isEmpty {
+                NotesList(track: trivia.session.unfitted)
+                    .id(version)
                     .padding(.top, 40)
             }
         }
@@ -47,8 +52,9 @@ struct DetailView: View {
         .onChange(of: app.level) { _, _ in relevel() }
         .onChange(of: app.noteSet) { _, _ in relevel() }
         .fullScreenCover(isPresented: $playing) {
-            if let playURL {
-                PlayerScreen(url: playURL, trivia: trivia, startMs: 0)
+            if let playback {
+                PlayerScreen(url: playback.url, trivia: trivia, startMs: 0,
+                             subtitlesInStream: playback.subtitlesInStream, finish: playback.finish)
             }
         }
     }
@@ -59,7 +65,7 @@ struct DetailView: View {
             if loadingTrivia {
                 Text("Looking for trivia…")
             } else if let trivia {
-                Text(trivia.summary)
+                Text(trivia.summary).id(version)
             } else {
                 Text(triviaError ?? "No trivia for this title.")
             }
@@ -85,7 +91,8 @@ struct DetailView: View {
     private func startPlaying() async {
         guard let server = app.server, let full else { return }
         do {
-            playURL = try await server.playURL(for: full)
+            let needsSubs = trivia.map { !$0.session.isFitted } ?? false
+            playback = try await server.playback(for: full, subtitlesFor: needsSubs ? app.language : nil)
             playError = nil
             playing = true
         } catch {
@@ -94,8 +101,8 @@ struct DetailView: View {
     }
 
     private func relevel() {
-        if let t = trivia?.recompiled(set: app.noteSet, level: app.level, lang: app.language) {
-            trivia = t
+        if let trivia, trivia.session.change(set: app.noteSet, level: app.level, lang: app.language) {
+            version += 1
         } else {
             Task { await load() }  // from the server: ask again at the new level
         }

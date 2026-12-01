@@ -11,7 +11,9 @@ struct MacPlayerWindow: View {
     @State private var observer: FactrackPlaybackObserver?
     @State private var note: Note?
     @State private var proof: Note?
-    @State private var trivia: Trivia?
+    @State private var pending: PendingPlay?
+    @State private var status = ""
+    @State private var feed: Task<Void, Never>?
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -30,23 +32,51 @@ struct MacPlayerWindow: View {
         .animation(.easeInOut(duration: 0.4), value: note?.id)
         .frame(minWidth: 960, minHeight: 540)
         .background(.black)
-        .navigationTitle(request.title + (trivia.map { " · " + $0.summary } ?? ""))
+        .navigationTitle(request.title + (status.isEmpty ? "" : " · " + status))
         .sheet(item: $proof) { MacProof(note: $0) }
         .onAppear(perform: start)
-        .onDisappear {
-            player?.pause()
-            observer = nil
-        }
+        .onDisappear(perform: stop)
     }
 
     private func start() {
         let p = AVPlayer(url: request.url)
+        p.appliesMediaSelectionCriteriaAutomatically = false
         player = p
-        trivia = model.pending.removeValue(forKey: request.id)
-        if let track = trivia?.track {
-            observer = FactrackPlaybackObserver(player: p, track: track) { note = $0 }
+        let job = model.pending.removeValue(forKey: request.id)
+        pending = job
+        if let trivia = job?.trivia {
+            let session = trivia.session
+            status = trivia.summary
+            observer = FactrackPlaybackObserver(player: p, track: session.track) { note = $0 }
+            session.onChange = { track in
+                Task { @MainActor in
+                    observer?.track = track
+                    status = trivia.summary
+                }
+            }
+            // No server did the fitting: read this copy's subtitles from the stream as Plex makes it.
+            if job?.subtitlesInStream == true {
+                feed = HLSSubtitleFeed(master: request.url, language: model.language).start(fromMs: 0) { cues in
+                    session.addCues(cues)
+                }
+            }
         }
         p.play()
+        // The subtitles are in the stream for fitting, not for showing: keep them off screen.
+        Task { @MainActor in
+            if let item = p.currentItem,
+               let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
+                item.select(nil, in: group)
+            }
+        }
+    }
+
+    private func stop() {
+        player?.pause()
+        feed?.cancel()
+        observer = nil
+        pending?.trivia?.session.onChange = nil
+        if let finish = pending?.finish { Task { await finish() } }
     }
 }
 

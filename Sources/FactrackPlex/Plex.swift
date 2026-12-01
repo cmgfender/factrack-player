@@ -149,12 +149,14 @@ public struct PlexItem: Decodable, Identifiable, Hashable {
         public let languageCode: String?
         public let key: String?
         public let displayTitle: String?
+        public let selected: Bool?
     }
     public struct Part: Decodable, Hashable {
+        public let id: Int?
         public let key: String?
         public let container: String?
         public let streams: [Stream]?
-        enum CodingKeys: String, CodingKey { case key, container, streams = "Stream" }
+        enum CodingKeys: String, CodingKey { case id, key, container, streams = "Stream" }
     }
     public struct Media: Decodable, Hashable {
         public let container: String?
@@ -245,9 +247,24 @@ public struct PlexServer: Codable, Hashable {
         return c.url
     }
 
+    /// How to play an item, and how to get its dialogue subtitles for fitting notes.
+    public struct Playback: Sendable {
+        /// Hand this to AVPlayer.
+        public var url: URL
+        /// The HLS stream carries the file's text subtitles (read them with `HLSSubtitleFeed`).
+        public var subtitlesInStream: Bool
+        /// Call when playback ends: puts back the subtitle choice Plex had for this file.
+        public var finish: @Sendable () async -> Void
+    }
+
+    static let textSubtitleCodecs: Set<String> = ["srt", "subrip", "ass", "ssa", "mov_text", "webvtt", "vtt", "tx3g"]
+
     /// Direct play when Apple's player can open the file as is, else Plex remuxes (or transcodes) it to HLS.
-    /// Plex only starts an HLS session after a `decision` call with the same session and parameters.
-    public func playURL(for item: PlexItem) async throws -> URL {
+    ///
+    /// With `subtitlesFor` set, the HLS stream also carries the file's text subtitles in that language, so notes
+    /// can be fitted without a Factrack server. Plex only includes embedded subtitles that are selected on the
+    /// file, so this selects that track for the length of playback and `finish()` puts the old choice back.
+    public func playback(for item: PlexItem, subtitlesFor lang: String? = nil) async throws -> Playback {
         let media = item.media?.first
         let part = media?.parts?.first
         let container = (part?.container ?? media?.container ?? "").lowercased()
@@ -255,15 +272,29 @@ public struct PlexServer: Codable, Hashable {
         if let key = part?.key, ["mp4", "m4v", "mov"].contains(container), ["h264", "hevc"].contains(codec) {
             var c = URLComponents(string: uri + key)!
             c.queryItems = [.init(name: "X-Plex-Token", value: token)]
-            return c.url!
+            return Playback(url: c.url!, subtitlesInStream: false, finish: {})
         }
+
+        // The text subtitle track to carry, if asked for.
+        let streams = part?.streams ?? []
+        let subs = streams.filter { $0.streamType == 3 && Self.textSubtitleCodecs.contains(($0.codec ?? "").lowercased()) }
+        let langs: Set<String> = lang.map { HLSSubtitleFeed.languageCodes($0) } ?? []
+        let chosen = lang == nil ? nil : (subs.first { langs.contains(($0.languageCode ?? "").lowercased()) } ?? subs.first)
+        let previous = streams.first { $0.streamType == 3 && ($0.selected ?? false) }?.id ?? 0
+        var finish: @Sendable () async -> Void = {}
+        if let chosen, let sid = chosen.id, let partID = part?.id, sid != previous {
+            try? await selectSubtitle(part: partID, stream: sid)
+            let server = self
+            finish = { try? await server.selectSubtitle(part: partID, stream: previous) }
+        }
+
         let session = UUID().uuidString
-        let query: [URLQueryItem] = [
+        var query: [URLQueryItem] = [
             .init(name: "path", value: "/library/metadata/\(item.ratingKey)"),
             .init(name: "mediaIndex", value: "0"), .init(name: "partIndex", value: "0"),
             .init(name: "protocol", value: "hls"), .init(name: "fastSeek", value: "1"),
             .init(name: "directPlay", value: "0"), .init(name: "directStream", value: "1"),
-            .init(name: "directStreamAudio", value: "1"), .init(name: "subtitles", value: "none"),
+            .init(name: "directStreamAudio", value: "1"),
             .init(name: "videoQuality", value: "100"), .init(name: "maxVideoBitrate", value: "40000"),
             .init(name: "session", value: session), .init(name: "X-Plex-Session-Identifier", value: session),
             .init(name: "X-Plex-Token", value: token), .init(name: "X-Plex-Client-Identifier", value: clientID),
@@ -271,17 +302,51 @@ public struct PlexServer: Codable, Hashable {
             .init(name: "X-Plex-Platform", value: PlexHeaders.transcodePlatform),
             .init(name: "X-Plex-Device", value: PlexHeaders.device),
         ]
-        var decision = URLComponents(string: uri + "/video/:/transcode/universal/decision")!
-        decision.queryItems = query
-        var req = URLRequest(url: decision.url!, timeoutInterval: 30)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (_, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw PlexError.http(http.statusCode, "the stream decision")
+        if let chosen, let sid = chosen.id {
+            query += [
+                .init(name: "subtitles", value: "auto"), .init(name: "advancedSubtitles", value: "text"),
+                .init(name: "subtitleStreamID", value: "\(sid)"),
+                .init(name: "X-Plex-Client-Profile-Extra", value:
+                    "add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"),
+            ]
+        } else {
+            query.append(.init(name: "subtitles", value: "none"))
+        }
+        do {
+            var decision = URLComponents(string: uri + "/video/:/transcode/universal/decision")!
+            decision.queryItems = query
+            var req = URLRequest(url: decision.url!, timeoutInterval: 30)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw PlexError.http(http.statusCode, "the stream decision")
+            }
+        } catch {
+            await finish()
+            throw error
         }
         var start = URLComponents(string: uri + "/video/:/transcode/universal/start.m3u8")!
         start.queryItems = query
-        return start.url!
+        return Playback(url: start.url!, subtitlesInStream: chosen != nil, finish: finish)
+    }
+
+    /// Choose which subtitle track Plex has selected for a file (0 for none).
+    public func selectSubtitle(part: Int, stream: Int) async throws {
+        var c = URLComponents(string: uri + "/library/parts/\(part)")!
+        c.queryItems = [.init(name: "subtitleStreamID", value: "\(stream)"), .init(name: "allParts", value: "1"),
+                        .init(name: "X-Plex-Token", value: token)]
+        var req = URLRequest(url: c.url!, timeoutInterval: 15)
+        req.httpMethod = "PUT"
+        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw PlexError.http(http.statusCode, "choosing subtitles")
+        }
+    }
+
+    /// Just the URL to play (no subtitles in the stream).
+    public func playURL(for item: PlexItem) async throws -> URL {
+        try await playback(for: item).url
     }
 
     /// The file's own dialogue subtitles as text, for fitting a community track to this copy. Prefers `lang`.

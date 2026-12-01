@@ -1,0 +1,143 @@
+import Foundation
+
+/// Reads the WebVTT subtitle track of an HLS stream, piece by piece, for fitting notes while the stream plays.
+///
+/// Many servers (Plex among them) only hand out a film's embedded text subtitles inside the HLS stream they make
+/// while it plays. This follows that subtitle playlist and hands every segment's cues to you as it arrives:
+///
+///     let feed = HLSSubtitleFeed(master: hlsURL, language: "en")
+///     let task = feed.start(fromMs: 0) { cues in session.addCues(cues) }
+///     // task.cancel() when playback stops
+public struct HLSSubtitleFeed: Sendable {
+    public var master: URL
+    /// Preferred subtitle language (e.g. "en"); the first subtitle track is used when none matches.
+    public var language: String?
+    /// Added to every cue time. HLS WebVTT segments carry times relative to the stream's start in most players
+    /// (Plex included), so the default is 0.
+    public var offsetMs: Int
+    public var session: URLSession
+
+    public init(master: URL, language: String? = nil, offsetMs: Int = 0, session: URLSession = .shared) {
+        self.master = master; self.language = language; self.offsetMs = offsetMs; self.session = session
+    }
+
+    struct Segment { let startMs: Int; let endMs: Int; let url: URL }
+
+    /// The subtitle playlist's URL, or nil when the stream has no subtitle track.
+    public func subtitlePlaylist() async throws -> URL? {
+        let text = try await get(master)
+        var options: [(lang: String, uri: String)] = []
+        for line in text.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-MEDIA:") {
+            let attrs = Self.attributes(String(line.dropFirst("#EXT-X-MEDIA:".count)))
+            guard attrs["TYPE"] == "SUBTITLES", let uri = attrs["URI"] else { continue }
+            options.append(((attrs["LANGUAGE"] ?? "").lowercased(), uri))
+        }
+        guard !options.isEmpty else { return nil }
+        let want = language.map { Self.languageCodes($0) } ?? []
+        let pick = options.first { want.contains($0.lang) } ?? options[0]
+        return URL(string: pick.uri, relativeTo: master)?.absoluteURL
+    }
+
+    /// Fetch segments in order from the one playing at `fromMs`, calling `onCues` for each. Segments the server
+    /// hasn't made yet are retried until they appear. Runs until the end of the stream or until cancelled.
+    @discardableResult
+    public func start(fromMs: Int = 0, onCues: @escaping @Sendable ([Cue]) -> Void) -> Task<Void, Never> {
+        Task {
+            guard let playlistURL = try? await subtitlePlaylist() else { return }
+            var next = 0
+            var positioned = false
+            while !Task.isCancelled {
+                guard let (segments, ended) = try? await segmentList(playlistURL) else {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    continue
+                }
+                if !positioned {
+                    next = segments.firstIndex(where: { $0.endMs > fromMs }) ?? 0
+                    positioned = true
+                }
+                while next < segments.count && !Task.isCancelled {
+                    let seg = segments[next]
+                    var tries = 0
+                    while !Task.isCancelled {
+                        if let body = try? await get(seg.url) {
+                            var cues = Factrack.parseSubtitles(body)
+                            if offsetMs != 0 {
+                                cues = cues.map { Cue(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs,
+                                                      text: $0.text, lines: $0.lines) }
+                            }
+                            if !cues.isEmpty { onCues(cues) }
+                            break
+                        }
+                        tries += 1
+                        if tries > 60 { break }  // give up on this piece after about two minutes
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
+                    next += 1
+                }
+                if ended && next >= segments.count { return }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)  // a live playlist: look for new pieces
+            }
+        }
+    }
+
+    func segmentList(_ url: URL) async throws -> ([Segment], Bool) {
+        let text = try await get(url)
+        var segments: [Segment] = []
+        var t = 0.0
+        var duration: Double?
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#EXTINF:") {
+                duration = Double(line.dropFirst(8).split(separator: ",").first ?? "") ?? 0
+            } else if !line.isEmpty, !line.hasPrefix("#"), let d = duration, let u = URL(string: line, relativeTo: url) {
+                segments.append(Segment(startMs: Int(t * 1000), endMs: Int((t + d) * 1000), url: u.absoluteURL))
+                t += d
+                duration = nil
+            }
+        }
+        return (segments, text.contains("#EXT-X-ENDLIST"))
+    }
+
+    func get(_ url: URL) async throws -> String {
+        var req = URLRequest(url: url, timeoutInterval: 30)
+        req.setValue("factrack-swift", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw FactrackError.http(http.statusCode)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func attributes(_ s: String) -> [String: String] {
+        var out: [String: String] = [:]
+        var key = "", value = "", inKey = true, quoted = false
+        func flush() {
+            if !key.isEmpty { out[key.trimmingCharacters(in: .whitespaces)] = value }
+            key = ""; value = ""; inKey = true
+        }
+        for ch in s {
+            if inKey {
+                if ch == "=" { inKey = false } else if ch != "," { key.append(ch) }
+            } else if ch == "\"" {
+                quoted.toggle()
+            } else if ch == "," && !quoted {
+                flush()
+            } else {
+                value.append(ch)
+            }
+        }
+        flush()
+        return out
+    }
+
+    static func languageCodes(_ lang: String) -> Set<String> {
+        let l = lang.lowercased()
+        let map = ["en": "eng", "es": "spa", "fr": "fre", "de": "ger", "it": "ita", "ja": "jpn", "pt": "por",
+                   "nl": "dut", "sv": "swe", "da": "dan", "fi": "fin", "no": "nor", "ru": "rus", "zh": "chi",
+                   "ko": "kor", "pl": "pol"]
+        var out: Set<String> = [l]
+        if let three = map[l] { out.insert(three) }
+        if let two = map.first(where: { $0.value == l })?.key { out.insert(two) }
+        return out
+    }
+}

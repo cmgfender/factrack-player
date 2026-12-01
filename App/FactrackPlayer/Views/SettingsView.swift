@@ -24,10 +24,15 @@ struct SettingsView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                Picker("Use", selection: $app.source) {
+                    Text("The server, then the community").tag(FactrackSource.Mode.both)
+                    Text("Only the server").tag(FactrackSource.Mode.server)
+                    Text("Only the community").tag(FactrackSource.Mode.community)
+                }
             } header: {
                 Text("Your Factrack server (optional)")
             } footer: {
-                Text("When set, it's asked first and returns notes already fitted to the exact file you play.")
+                Text("Without a server, notes are lined up on this device from the movie's own subtitles while it plays.")
             }
             Section("Community tracks") {
                 TextField("Track files URL", text: $app.trackBase)

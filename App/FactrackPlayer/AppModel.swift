@@ -22,6 +22,7 @@ final class AppModel {
     var noteSet: Factrack.NoteSet { didSet { defaults.set(noteSet.rawValue, forKey: "noteSet") } }
     var language: String { didSet { defaults.set(language, forKey: "language") } }
     var triviaOn: Bool { didSet { defaults.set(triviaOn, forKey: "triviaOn") } }
+    var source: FactrackSource.Mode { didSet { defaults.set(source.rawValue, forKey: "source") } }
 
     init() {
         if let id = defaults.string(forKey: "clientID") {
@@ -39,6 +40,7 @@ final class AppModel {
         noteSet = Factrack.NoteSet(rawValue: defaults.string(forKey: "noteSet") ?? "") ?? .all
         language = defaults.string(forKey: "language") ?? "en"
         triviaOn = defaults.object(forKey: "triviaOn") as? Bool ?? true
+        source = FactrackSource.Mode(rawValue: defaults.string(forKey: "source") ?? "") ?? .both
     }
 
     var triviaSettings: TriviaSettings {
@@ -48,6 +50,7 @@ final class AppModel {
         s.level = level
         s.noteSet = noteSet
         s.language = language
+        s.source = source
         return s
     }
 
