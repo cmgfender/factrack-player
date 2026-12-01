@@ -16,6 +16,9 @@ targets:
       - path: FactrackPlayer
     dependencies:
       - package: Factrack
+        product: Factrack
+      - package: Factrack
+        product: FactrackPlex
     info:
       path: FactrackPlayer/Info.plist
       properties:

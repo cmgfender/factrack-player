@@ -71,7 +71,7 @@ struct DetailView: View {
         loadingTrivia = true
         defer { loadingTrivia = false }
         do {
-            trivia = try await TriviaLoader.load(item: full ?? item, plex: server, app: app)
+            trivia = try await TriviaLoader.load(item: full ?? item, plex: server, app: app.triviaSettings)
             triviaError = nil
         } catch {
             trivia = nil

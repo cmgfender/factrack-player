@@ -28,7 +28,20 @@ Where notes come from, in order:
 There's also a **demo** (Settings, or the sign-in screen) that plays Apple's public test stream with demo notes, so the
 overlay can be tried without a Plex server.
 
-## Try it on your Mac (no Apple TV needed)
+## Try it on your Mac in one command (no Xcode needed)
+
+The player also runs as a Mac app, built with just Apple's Command Line Tools (`xcode-select --install`):
+
+```bash
+gh repo clone cmgfender/factrack-player && cd factrack-player
+swift run FactrackMac
+```
+
+Sign in with the code at plex.tv/link, pick a movie, press Play: notes pop up top-right in the player window, and
+clicking one shows its proof. "Play the demo" works without Plex. The trivia amount is in the toolbar; Factrack server
+and community settings are under Factrack Player, Settings (⌘,).
+
+## Try the Apple TV version on your Mac (needs Xcode)
 
 You need Xcode 16 or newer and Homebrew.
 
@@ -81,6 +94,8 @@ files (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`
 | Path | What |
 | --- | --- |
 | `Sources/Factrack` | The Swift library (Foundation only) |
+| `Sources/FactrackPlex` | A small Plex client and "find the trivia for this Plex item", shared by both apps |
+| `Sources/FactrackMac` | The Mac app (`swift run FactrackMac`) |
 | `Tests/FactrackTests` | Conformance tests against the shared vectors |
 | `App/` | The tvOS app (`project.yml` is the XcodeGen spec) |
 | `scripts/` | Simulator screenshots, vector refresh |

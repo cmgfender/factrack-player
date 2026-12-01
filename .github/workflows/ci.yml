@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift --version
       - run: swift test
+      - name: Mac app builds
+        run: swift build --product FactrackMac
 
   tvos:
     name: tvOS app (build + simulator screenshots)

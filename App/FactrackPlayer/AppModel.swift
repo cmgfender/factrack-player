@@ -1,6 +1,7 @@
 import Foundation
 import Observation
-import Factrack
+@_exported import Factrack
+@_exported import FactrackPlex
 
 /// Everything the app remembers: who is signed in, which server, and how trivia should look.
 @Observable
@@ -38,6 +39,16 @@ final class AppModel {
         noteSet = Factrack.NoteSet(rawValue: defaults.string(forKey: "noteSet") ?? "") ?? .all
         language = defaults.string(forKey: "language") ?? "en"
         triviaOn = defaults.object(forKey: "triviaOn") as? Bool ?? true
+    }
+
+    var triviaSettings: TriviaSettings {
+        var s = TriviaSettings()
+        s.factrackServer = factrackServer
+        s.trackBase = trackBase
+        s.level = level
+        s.noteSet = noteSet
+        s.language = language
+        return s
     }
 
     func signOut() {

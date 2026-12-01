@@ -1,25 +1,44 @@
 import Foundation
 import Factrack
 
+/// What the person chose about trivia. Every app keeps these its own way and passes them in.
+public struct TriviaSettings: Sendable {
+    /// Optional self-hosted Factrack server, asked first.
+    public var factrackServer: String = ""
+    /// Where community tracks are downloaded from.
+    public var trackBase: String = FactrackClient.dist.absoluteString
+    public var level: Factrack.Level = .medium
+    public var noteSet: Factrack.NoteSet = .all
+    public var language: String = "en"
+
+    public init() {}
+}
+
 /// The trivia for one thing being played, and where it came from.
-struct Trivia {
-    enum Origin: Equatable {
+public struct Trivia: Sendable {
+    public enum Origin: Equatable, Sendable {
         case factrackServer
         case community
         case builtInSample
         case demo
     }
 
-    var track: Track
-    var origin: Origin
+    public var track: Track
+    public var origin: Origin
     /// True when the notes were fitted to this exact file (by the server or with its own subtitles here).
-    var fitted: Bool
-    var stats: SyncStats?
+    public var fitted: Bool
+    public var stats: SyncStats?
     /// Everything written for the title, so the level can change without another download.
-    var bundle: TitleBundle?
-    var cues: [Cue]?
+    public var bundle: TitleBundle?
+    public var cues: [Cue]?
 
-    var summary: String {
+    public init(track: Track, origin: Origin, fitted: Bool, stats: SyncStats? = nil, bundle: TitleBundle? = nil,
+                cues: [Cue]? = nil) {
+        self.track = track; self.origin = origin; self.fitted = fitted; self.stats = stats
+        self.bundle = bundle; self.cues = cues
+    }
+
+    public var summary: String {
         let n = track.notes.count
         let count = n == 1 ? "1 note" : "\(n) notes"
         let from: String
@@ -40,7 +59,7 @@ struct Trivia {
     }
 
     /// The same title at another level or set, re-fitted, without going back to the network.
-    func recompiled(set: Factrack.NoteSet, level: Factrack.Level, lang: String) -> Trivia? {
+    public func recompiled(set: Factrack.NoteSet, level: Factrack.Level, lang: String) -> Trivia? {
         guard let bundle else { return nil }
         var t = self
         let compiled = Factrack.compile(bundle, set: set, level: level, lang: lang)
@@ -54,14 +73,14 @@ struct Trivia {
     }
 }
 
-enum TriviaLoader {
+public enum TriviaLoader {
     struct NoTrivia: LocalizedError {
         var reason: String
         var errorDescription: String? { reason }
     }
 
     /// Server first (it knows the exact file), then the community repository, then the built-in sample.
-    static func load(item: PlexItem, plex: PlexServer, app: AppModel) async throws -> Trivia {
+    public static func load(item: PlexItem, plex: PlexServer, app: TriviaSettings) async throws -> Trivia {
         let server = app.factrackServer.trimmingCharacters(in: .whitespaces)
         var serverProblem: String?
         if !server.isEmpty, let url = URL(string: server) {
@@ -111,20 +130,20 @@ enum TriviaLoader {
 }
 
 /// Tracks shipped inside the app, so it can be tried before the community files are published.
-enum Samples {
-    static func bundle(imdb: String, season: Int?, episode: Int?) -> TitleBundle? {
+public enum Samples {
+    public static func bundle(imdb: String, season: Int?, episode: Int?) -> TitleBundle? {
         var name = imdb
         if let season, let episode { name += String(format: "-s%02de%02d", season, episode) }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "bundle.json"),
+        guard let url = Bundle.module.url(forResource: name, withExtension: "bundle.json"),
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(TitleBundle.self, from: data)
     }
 
-    static var demoTrack: Track {
-        let url = Bundle.main.url(forResource: "demo", withExtension: "track.json")!
+    public static var demoTrack: Track {
+        let url = Bundle.module.url(forResource: "demo", withExtension: "track.json")!
         return try! JSONDecoder().decode(Track.self, from: Data(contentsOf: url))
     }
 
     /// Apple's public HLS test stream, used by the demo so the overlay can be tried without Plex.
-    static let demoVideo = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8")!
+    public static let demoVideo = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8")!
 }

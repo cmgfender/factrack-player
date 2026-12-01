@@ -4,11 +4,11 @@ import Factrack
 // A small Plex client: just enough to sign in, find a server, browse movies and shows, and play.
 // Plex answers in JSON when asked with Accept: application/json.
 
-enum PlexError: LocalizedError {
+public enum PlexError: LocalizedError {
     case http(Int, String)
     case noConnection(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .http(let code, let what): return "Plex answered \(code) for \(what)."
         case .noConnection(let name): return "Couldn't reach \(name) on any of its addresses."
@@ -16,17 +16,24 @@ enum PlexError: LocalizedError {
     }
 }
 
-struct PlexHeaders {
-    static let product = "Factrack Player"
+public struct PlexHeaders {
+    public static let product = "Factrack Player"
+    #if os(tvOS)
+    public static let platform = "tvOS", device = "Apple TV"
+    #elseif os(macOS)
+    public static let platform = "macOS", device = "Mac"
+    #else
+    public static let platform = "iOS", device = "iPhone"
+    #endif
 
-    static func make(clientID: String, token: String?) -> [String: String] {
+    public static func make(clientID: String, token: String?) -> [String: String] {
         var h = [
             "Accept": "application/json",
             "X-Plex-Product": product,
             "X-Plex-Version": "0.1",
             "X-Plex-Client-Identifier": clientID,
-            "X-Plex-Platform": "tvOS",
-            "X-Plex-Device": "Apple TV",
+            "X-Plex-Platform": platform,
+            "X-Plex-Device": device,
             "X-Plex-Device-Name": "Factrack Player",
         ]
         if let token { h["X-Plex-Token"] = token }
@@ -48,51 +55,51 @@ private func fetch<T: Decodable>(_ type: T.Type, _ url: URL, method: String = "G
 
 // MARK: - plex.tv: sign in and find servers
 
-struct PlexPin: Decodable {
-    let id: Int
-    let code: String
-    let authToken: String?
+public struct PlexPin: Decodable {
+    public let id: Int
+    public let code: String
+    public let authToken: String?
 }
 
-struct PlexResource: Decodable, Identifiable {
-    struct Connection: Decodable {
-        let uri: String
-        let local: Bool?
-        let relay: Bool?
+public struct PlexResource: Decodable, Identifiable {
+    public struct Connection: Decodable {
+        public let uri: String
+        public let local: Bool?
+        public let relay: Bool?
     }
-    let name: String
-    let clientIdentifier: String
-    let provides: String?
-    let accessToken: String?
-    let owned: Bool?
-    let connections: [Connection]?
+    public let name: String
+    public let clientIdentifier: String
+    public let provides: String?
+    public let accessToken: String?
+    public let owned: Bool?
+    public let connections: [Connection]?
 
-    var id: String { clientIdentifier }
-    var isServer: Bool { (provides ?? "").split(separator: ",").contains("server") }
+    public var id: String { clientIdentifier }
+    public var isServer: Bool { (provides ?? "").split(separator: ",").contains("server") }
 }
 
-enum PlexTV {
+public enum PlexTV {
     /// A 4-character code the person types at plex.tv/link.
-    static func createPin(clientID: String) async throws -> PlexPin {
+    public static func createPin(clientID: String) async throws -> PlexPin {
         try await fetch(PlexPin.self, URL(string: "https://plex.tv/api/v2/pins")!, method: "POST",
                         headers: PlexHeaders.make(clientID: clientID, token: nil))
     }
 
     /// The account token once the person has entered the code, else nil.
-    static func checkPin(_ id: Int, clientID: String) async throws -> String? {
+    public static func checkPin(_ id: Int, clientID: String) async throws -> String? {
         let pin = try await fetch(PlexPin.self, URL(string: "https://plex.tv/api/v2/pins/\(id)")!,
                                   headers: PlexHeaders.make(clientID: clientID, token: nil))
         return (pin.authToken?.isEmpty ?? true) ? nil : pin.authToken
     }
 
-    static func servers(clientID: String, token: String) async throws -> [PlexResource] {
+    public static func servers(clientID: String, token: String) async throws -> [PlexResource] {
         let url = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1")!
         return try await fetch([PlexResource].self, url, headers: PlexHeaders.make(clientID: clientID, token: token))
             .filter(\.isServer)
     }
 
     /// The first address of the server that answers, trying local ones first, relays last.
-    static func connect(_ resource: PlexResource, clientID: String, accountToken: String) async throws -> PlexServer {
+    public static func connect(_ resource: PlexResource, clientID: String, accountToken: String) async throws -> PlexServer {
         let token = resource.accessToken ?? accountToken
         let conns = (resource.connections ?? []).sorted { a, b in
             func rank(_ c: PlexResource.Connection) -> Int { (c.relay ?? false) ? 2 : ((c.local ?? false) ? 0 : 1) }
@@ -115,72 +122,72 @@ enum PlexTV {
 
 // MARK: - A Plex Media Server
 
-struct PlexContainer: Decodable {
-    struct Body: Decodable {
-        let Metadata: [PlexItem]?
-        let Directory: [PlexDirectory]?
+public struct PlexContainer: Decodable {
+    public struct Body: Decodable {
+        public let Metadata: [PlexItem]?
+        public let Directory: [PlexDirectory]?
     }
-    let MediaContainer: Body?
+    public let MediaContainer: Body?
 }
 
-struct PlexDirectory: Decodable, Identifiable, Hashable {
-    let key: String
-    let title: String
-    let type: String?
-    var id: String { key }
+public struct PlexDirectory: Decodable, Identifiable, Hashable {
+    public let key: String
+    public let title: String
+    public let type: String?
+    public var id: String { key }
 }
 
-struct PlexItem: Decodable, Identifiable, Hashable {
-    struct Guid: Decodable, Hashable { let id: String }
-    struct Stream: Decodable, Hashable {
-        let id: Int?
-        let streamType: Int?
-        let codec: String?
-        let languageCode: String?
-        let key: String?
-        let displayTitle: String?
+public struct PlexItem: Decodable, Identifiable, Hashable {
+    public struct Guid: Decodable, Hashable { let id: String }
+    public struct Stream: Decodable, Hashable {
+        public let id: Int?
+        public let streamType: Int?
+        public let codec: String?
+        public let languageCode: String?
+        public let key: String?
+        public let displayTitle: String?
     }
-    struct Part: Decodable, Hashable {
-        let key: String?
-        let container: String?
-        let streams: [Stream]?
+    public struct Part: Decodable, Hashable {
+        public let key: String?
+        public let container: String?
+        public let streams: [Stream]?
         enum CodingKeys: String, CodingKey { case key, container, streams = "Stream" }
     }
-    struct Media: Decodable, Hashable {
-        let container: String?
-        let videoCodec: String?
-        let parts: [Part]?
+    public struct Media: Decodable, Hashable {
+        public let container: String?
+        public let videoCodec: String?
+        public let parts: [Part]?
         enum CodingKeys: String, CodingKey { case container, videoCodec, parts = "Part" }
     }
 
-    let ratingKey: String
-    let type: String?
-    let title: String
-    let year: Int?
-    let summary: String?
-    let thumb: String?
-    let art: String?
-    let duration: Int?
-    let index: Int?
-    let parentIndex: Int?
-    let grandparentRatingKey: String?
-    let grandparentTitle: String?
-    let viewOffset: Int?
-    let guids: [Guid]?
-    let media: [Media]?
+    public let ratingKey: String
+    public let type: String?
+    public let title: String
+    public let year: Int?
+    public let summary: String?
+    public let thumb: String?
+    public let art: String?
+    public let duration: Int?
+    public let index: Int?
+    public let parentIndex: Int?
+    public let grandparentRatingKey: String?
+    public let grandparentTitle: String?
+    public let viewOffset: Int?
+    public let guids: [Guid]?
+    public let media: [Media]?
 
-    enum CodingKeys: String, CodingKey {
+    public enum CodingKeys: String, CodingKey {
         case ratingKey, type, title, year, summary, thumb, art, duration, index, parentIndex, grandparentRatingKey
         case grandparentTitle, viewOffset, guids = "Guid", media = "Media"
     }
 
-    var id: String { ratingKey }
+    public var id: String { ratingKey }
 
-    var imdb: String? {
+    public var imdb: String? {
         guids?.lazy.compactMap { g in g.id.hasPrefix("imdb://") ? String(g.id.dropFirst(7)) : nil }.first
     }
 
-    var subtitle: String {
+    public var subtitle: String {
         if type == "episode", let s = parentIndex, let e = index {
             return "\(grandparentTitle ?? "") · S\(s) E\(e)"
         }
@@ -188,14 +195,14 @@ struct PlexItem: Decodable, Identifiable, Hashable {
     }
 }
 
-struct PlexServer: Codable, Hashable {
-    let name: String
-    let uri: String
-    let token: String
-    let clientID: String
+public struct PlexServer: Codable, Hashable {
+    public let name: String
+    public let uri: String
+    public let token: String
+    public let clientID: String
 
-    var base: URL { URL(string: uri)! }
-    var headers: [String: String] { PlexHeaders.make(clientID: clientID, token: token) }
+    public var base: URL { URL(string: uri)! }
+    public var headers: [String: String] { PlexHeaders.make(clientID: clientID, token: token) }
 
     private func get(_ path: String) async throws -> PlexContainer.Body {
         let url = URL(string: uri + path)!
@@ -203,23 +210,23 @@ struct PlexServer: Codable, Hashable {
             ?? PlexContainer.Body(Metadata: nil, Directory: nil)
     }
 
-    func sections() async throws -> [PlexDirectory] {
+    public func sections() async throws -> [PlexDirectory] {
         try await get("/library/sections").Directory?.filter { $0.type == "movie" || $0.type == "show" } ?? []
     }
 
-    func items(section: String) async throws -> [PlexItem] {
+    public func items(section: String) async throws -> [PlexItem] {
         try await get("/library/sections/\(section)/all?sort=titleSort").Metadata ?? []
     }
 
-    func children(of ratingKey: String) async throws -> [PlexItem] {
+    public func children(of ratingKey: String) async throws -> [PlexItem] {
         try await get("/library/metadata/\(ratingKey)/children").Metadata ?? []
     }
 
-    func metadata(_ ratingKey: String) async throws -> PlexItem? {
+    public func metadata(_ ratingKey: String) async throws -> PlexItem? {
         try await get("/library/metadata/\(ratingKey)").Metadata?.first
     }
 
-    func imageURL(_ path: String?, width: Int, height: Int) -> URL? {
+    public func imageURL(_ path: String?, width: Int, height: Int) -> URL? {
         guard let path else { return nil }
         var c = URLComponents(string: uri + "/photo/:/transcode")!
         c.queryItems = [.init(name: "width", value: "\(width)"), .init(name: "height", value: "\(height)"),
@@ -229,7 +236,7 @@ struct PlexServer: Codable, Hashable {
     }
 
     /// Direct play when Apple TV can open the file as is, else Plex remuxes (or transcodes) it to HLS.
-    func playURL(for item: PlexItem) -> URL {
+    public func playURL(for item: PlexItem) -> URL {
         let media = item.media?.first
         let part = media?.parts?.first
         let container = (part?.container ?? media?.container ?? "").lowercased()
@@ -250,14 +257,14 @@ struct PlexServer: Codable, Hashable {
             .init(name: "videoQuality", value: "100"), .init(name: "maxVideoBitrate", value: "40000"),
             .init(name: "session", value: session), .init(name: "X-Plex-Session-Identifier", value: session),
             .init(name: "X-Plex-Token", value: token), .init(name: "X-Plex-Client-Identifier", value: clientID),
-            .init(name: "X-Plex-Product", value: PlexHeaders.product), .init(name: "X-Plex-Platform", value: "tvOS"),
-            .init(name: "X-Plex-Device", value: "Apple TV"),
+            .init(name: "X-Plex-Product", value: PlexHeaders.product), .init(name: "X-Plex-Platform", value: PlexHeaders.platform),
+            .init(name: "X-Plex-Device", value: PlexHeaders.device),
         ]
         return c.url!
     }
 
     /// The file's own dialogue subtitles as text, for fitting a community track to this copy. Prefers `lang`.
-    func dialogueSubtitles(for item: PlexItem, lang: String) async -> String? {
+    public func dialogueSubtitles(for item: PlexItem, lang: String) async -> String? {
         let streams = item.media?.first?.parts?.first?.streams ?? []
         let text = streams.filter { $0.streamType == 3 && ["srt", "subrip"].contains(($0.codec ?? "").lowercased()) }
         let langs = lang == "en" ? ["en", "eng"] : [lang]
