@@ -130,3 +130,7 @@ CI (GitHub Actions, macOS) runs the library tests, builds the app for the tvOS S
 - No watch-progress reporting to Plex, no resume, no subtitle or audio track picker.
 - Fitting on the Apple TV needs text (SRT) subtitles that Plex will hand out; image subtitles can't be read, and then
   notes play at the reference copy's times. A Factrack server fits them properly.
+
+## License
+
+MIT, like the [Factrack](https://github.com/cmgfender/factrack) libraries and [factrack-server](https://github.com/cmgfender/factrack-server). See [LICENSE](LICENSE).
