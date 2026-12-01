@@ -234,7 +234,7 @@ struct MacDetail: View {
                 let needsSubs = trivia.map { !$0.session.isFitted } ?? false
                 let pb = try await server.playback(for: full, subtitlesFor: needsSubs ? model.language : nil)
                 let req = PlayRequest(url: pb.url, title: full.title)
-                model.pending[req.id] = PendingPlay(trivia: trivia, subtitlesInStream: pb.subtitlesInStream,
+                model.pending[req.id] = PendingPlay(trivia: trivia, subtitlePlaylist: pb.subtitlePlaylist,
                                                     finish: pb.finish)
                 playError = nil
                 openWindow(value: req)

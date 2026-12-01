@@ -17,6 +17,8 @@ let package = Package(
         .target(name: "Factrack"),
         .target(name: "FactrackPlex", dependencies: ["Factrack"], resources: [.process("Resources")]),
         .executableTarget(name: "FactrackMac", dependencies: ["Factrack", "FactrackPlex"]),
+        // Headless check of playback + fitting against a real Plex server: `swift run FactrackProbe <ratingKey>`.
+        .executableTarget(name: "FactrackProbe", dependencies: ["Factrack", "FactrackPlex"]),
         .testTarget(
             name: "FactrackTests",
             dependencies: ["Factrack"],

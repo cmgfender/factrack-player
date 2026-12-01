@@ -14,7 +14,7 @@ jobs:
       - run: swift --version
       - run: swift test
       - name: Mac app builds
-        run: swift build --product FactrackMac
+        run: swift build --product FactrackMac && swift build --product FactrackProbe
 
   tvos:
     name: tvOS app (build + simulator screenshots)

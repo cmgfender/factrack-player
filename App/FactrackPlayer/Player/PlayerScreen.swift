@@ -14,12 +14,12 @@ struct PlayerScreen: View {
     let url: URL
     let trivia: Trivia?
     var startMs = 0
-    /// The HLS stream carries the file's subtitles, for lining notes up without a server.
-    var subtitlesInStream = false
+    /// The stream's subtitle playlist, for lining notes up without a server.
+    var subtitlePlaylist: URL?
     var finish: @Sendable () async -> Void = {}
 
     var body: some View {
-        PlayerController(url: url, trivia: trivia, app: app, startMs: startMs, subtitlesInStream: subtitlesInStream,
+        PlayerController(url: url, trivia: trivia, app: app, startMs: startMs, subtitlePlaylist: subtitlePlaylist,
                          finish: finish)
             .ignoresSafeArea()
             .onExitCommand { dismiss() }
@@ -40,7 +40,7 @@ struct PlayerController: UIViewControllerRepresentable {
     let trivia: Trivia?
     let app: AppModel
     let startMs: Int
-    let subtitlesInStream: Bool
+    let subtitlePlaylist: URL?
     let finish: @Sendable () async -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(app: app, trivia: trivia) }
@@ -52,9 +52,9 @@ struct PlayerController: UIViewControllerRepresentable {
         vc.player = player
         context.coordinator.finish = finish
         context.coordinator.attach(to: vc)
-        if subtitlesInStream, let session = trivia?.session, !session.isFitted {
+        if let subtitlePlaylist, let session = trivia?.session, !session.isFitted {
             // No server did the fitting: read this copy's subtitles from the stream as Plex makes it.
-            context.coordinator.feed = HLSSubtitleFeed(master: url, language: app.language)
+            context.coordinator.feed = HLSSubtitleFeed(playlist: subtitlePlaylist)
                 .start(fromMs: startMs, position: { @MainActor in
                     let t = player.currentTime()
                     return t.isNumeric ? Int(t.seconds * 1000) : 0

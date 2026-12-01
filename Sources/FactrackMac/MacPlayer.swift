@@ -55,8 +55,8 @@ struct MacPlayerWindow: View {
                 }
             }
             // No server did the fitting: read this copy's subtitles from the stream as Plex makes it.
-            if job?.subtitlesInStream == true {
-                feed = HLSSubtitleFeed(master: request.url, language: model.language)
+            if let playlist = job?.subtitlePlaylist {
+                feed = HLSSubtitleFeed(playlist: playlist)
                     .start(fromMs: 0, position: { @MainActor in
                         let t = p.currentTime()
                         return t.isNumeric ? Int(t.seconds * 1000) : 0

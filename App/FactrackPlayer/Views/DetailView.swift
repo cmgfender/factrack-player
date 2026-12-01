@@ -54,7 +54,7 @@ struct DetailView: View {
         .fullScreenCover(isPresented: $playing) {
             if let playback {
                 PlayerScreen(url: playback.url, trivia: trivia, startMs: 0,
-                             subtitlesInStream: playback.subtitlesInStream, finish: playback.finish)
+                             subtitlePlaylist: playback.subtitlePlaylist, finish: playback.finish)
             }
         }
     }

@@ -92,7 +92,7 @@ final class MacModel {
 
 struct PendingPlay {
     var trivia: Trivia?
-    var subtitlesInStream = false
+    var subtitlePlaylist: URL?
     var finish: @Sendable () async -> Void = {}
 }
 

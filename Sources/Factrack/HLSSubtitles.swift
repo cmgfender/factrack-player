@@ -15,10 +15,19 @@ public struct HLSSubtitleFeed: Sendable {
     /// Added to every cue time. HLS WebVTT segments carry times relative to the stream's start in most players
     /// (Plex included), so the default is 0.
     public var offsetMs: Int
+    /// With a `position`, read at most this far ahead of playback.
+    public var maxAheadMs = 180_000
     public var session: URLSession
+
+    /// The subtitle playlist itself, when already known (skips reading the master playlist).
+    public var playlist: URL?
 
     public init(master: URL, language: String? = nil, offsetMs: Int = 0, session: URLSession = .shared) {
         self.master = master; self.language = language; self.offsetMs = offsetMs; self.session = session
+    }
+
+    public init(playlist: URL, offsetMs: Int = 0, session: URLSession = .shared) {
+        self.master = playlist; self.playlist = playlist; self.offsetMs = offsetMs; self.session = session
     }
 
     struct Segment { let startMs: Int; let endMs: Int; let url: URL }
@@ -47,7 +56,7 @@ public struct HLSSubtitleFeed: Sendable {
     public func start(fromMs: Int = 0, position: (@Sendable () async -> Int)? = nil,
                       onCues: @escaping @Sendable ([Cue]) -> Void) -> Task<Void, Never> {
         Task {
-            guard let playlistURL = try? await subtitlePlaylist() else { return }
+            guard let playlistURL = try? await (playlist != nil ? playlist : subtitlePlaylist()) else { return }
             var next = 0
             var positioned = false
             while !Task.isCancelled {
@@ -59,32 +68,38 @@ public struct HLSSubtitleFeed: Sendable {
                     next = segments.firstIndex(where: { $0.endMs > fromMs }) ?? 0
                     positioned = true
                 }
+                var tries = 0
                 while next < segments.count && !Task.isCancelled {
                     if let position {
-                        // Follow a seek, forwards or back: start again from the piece now playing.
                         let now = await position()
                         let seg = segments[next]
-                        if now > seg.endMs + 30_000 || now + 60_000 < seg.startMs {
+                        if seg.endMs < now - 30_000 {
+                            // Playback jumped ahead (or we fell behind): carry on from the piece now playing.
                             next = segments.firstIndex(where: { $0.endMs > now }) ?? next
+                            tries = 0
+                        } else if seg.startMs > now + maxAheadMs {
+                            // Far enough ahead of playback (or playback jumped back): don't make the server
+                            // produce parts nobody is watching yet, which could stall the video.
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            continue
                         }
                     }
                     let seg = segments[next]
-                    var tries = 0
-                    while !Task.isCancelled {
-                        if let body = try? await get(seg.url) {
-                            var cues = Factrack.parseSubtitles(body)
-                            if offsetMs != 0 {
-                                cues = cues.map { Cue(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs,
-                                                      text: $0.text, lines: $0.lines) }
-                            }
-                            if !cues.isEmpty { onCues(cues) }
-                            break
+                    if let body = try? await get(seg.url) {
+                        var cues = Factrack.parseSubtitles(body)
+                        if offsetMs != 0 {
+                            cues = cues.map { Cue(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs,
+                                                  text: $0.text, lines: $0.lines) }
                         }
+                        if !cues.isEmpty { onCues(cues) }
+                        next += 1
+                        tries = 0
+                    } else {
+                        // Not made yet: wait and ask again (rechecking where playback is first).
                         tries += 1
-                        if tries > 60 { break }  // give up on this piece after about two minutes
+                        if tries > 60 { next += 1; tries = 0 }  // give up on this piece after about two minutes
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                     }
-                    next += 1
                 }
                 if ended && next >= segments.count { return }
                 try? await Task.sleep(nanoseconds: 5_000_000_000)  // a live playlist: look for new pieces
