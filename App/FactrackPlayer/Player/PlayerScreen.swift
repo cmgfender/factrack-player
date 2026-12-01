@@ -54,9 +54,13 @@ struct PlayerController: UIViewControllerRepresentable {
         context.coordinator.attach(to: vc)
         if subtitlesInStream, let session = trivia?.session, !session.isFitted {
             // No server did the fitting: read this copy's subtitles from the stream as Plex makes it.
-            context.coordinator.feed = HLSSubtitleFeed(master: url, language: app.language).start(fromMs: startMs) { cues in
-                session.addCues(cues)
-            }
+            context.coordinator.feed = HLSSubtitleFeed(master: url, language: app.language)
+                .start(fromMs: startMs, position: { @MainActor in
+                    let t = player.currentTime()
+                    return t.isNumeric ? Int(t.seconds * 1000) : 0
+                }) { cues in
+                    session.addCues(cues)
+                }
         }
         // The subtitles are in the stream for fitting, not for showing: keep them off screen.
         Task { @MainActor in

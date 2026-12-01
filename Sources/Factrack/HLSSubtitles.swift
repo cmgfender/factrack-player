@@ -40,8 +40,12 @@ public struct HLSSubtitleFeed: Sendable {
 
     /// Fetch segments in order from the one playing at `fromMs`, calling `onCues` for each. Segments the server
     /// hasn't made yet are retried until they appear. Runs until the end of the stream or until cancelled.
+    ///
+    /// Pass `position` (the player's time in ms) so the feed follows seeks: when playback jumps past the piece it's
+    /// on, it jumps too, instead of asking the server for parts of the film nobody is watching.
     @discardableResult
-    public func start(fromMs: Int = 0, onCues: @escaping @Sendable ([Cue]) -> Void) -> Task<Void, Never> {
+    public func start(fromMs: Int = 0, position: (@Sendable () async -> Int)? = nil,
+                      onCues: @escaping @Sendable ([Cue]) -> Void) -> Task<Void, Never> {
         Task {
             guard let playlistURL = try? await subtitlePlaylist() else { return }
             var next = 0
@@ -56,6 +60,14 @@ public struct HLSSubtitleFeed: Sendable {
                     positioned = true
                 }
                 while next < segments.count && !Task.isCancelled {
+                    if let position {
+                        // Follow a seek, forwards or back: start again from the piece now playing.
+                        let now = await position()
+                        let seg = segments[next]
+                        if now > seg.endMs + 30_000 || now + 60_000 < seg.startMs {
+                            next = segments.firstIndex(where: { $0.endMs > now }) ?? next
+                        }
+                    }
                     let seg = segments[next]
                     var tries = 0
                     while !Task.isCancelled {
