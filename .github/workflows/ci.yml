@@ -32,6 +32,8 @@ jobs:
           ls build/Build/Products/Debug-appletvsimulator
       - name: Screenshots in the tvOS Simulator
         run: scripts/screenshots.sh App/build/Build/Products/Debug-appletvsimulator/FactrackPlayer.app screenshots
+      - name: The one-command Mac script works
+        run: scripts/run-on-mac.sh --demo
       - uses: actions/upload-artifact@v4
         if: always()
         with:
