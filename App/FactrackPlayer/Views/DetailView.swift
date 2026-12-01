@@ -9,6 +9,8 @@ struct DetailView: View {
     @State private var triviaError: String?
     @State private var loadingTrivia = true
     @State private var playing = false
+    @State private var playURL: URL?
+    @State private var playError: String?
 
     var body: some View {
         let shown = full ?? item
@@ -23,13 +25,14 @@ struct DetailView: View {
                     }
                     HStack(spacing: 30) {
                         Button {
-                            playing = true
+                            Task { await startPlaying() }
                         } label: {
                             Label("Play", systemImage: "play.fill")
                         }
                         .disabled(full == nil)
                         LevelPicker()
                     }
+                    if let playError { Text(playError).foregroundStyle(.red) }
                     triviaStatus
                 }
                 Spacer()
@@ -44,8 +47,8 @@ struct DetailView: View {
         .onChange(of: app.level) { _, _ in relevel() }
         .onChange(of: app.noteSet) { _, _ in relevel() }
         .fullScreenCover(isPresented: $playing) {
-            if let server = app.server, let full {
-                PlayerScreen(url: server.playURL(for: full), trivia: trivia, startMs: 0)
+            if let playURL {
+                PlayerScreen(url: playURL, trivia: trivia, startMs: 0)
             }
         }
     }
@@ -76,6 +79,17 @@ struct DetailView: View {
         } catch {
             trivia = nil
             triviaError = error.localizedDescription
+        }
+    }
+
+    private func startPlaying() async {
+        guard let server = app.server, let full else { return }
+        do {
+            playURL = try await server.playURL(for: full)
+            playError = nil
+            playing = true
+        } catch {
+            playError = "Plex couldn't start this video: \(error.localizedDescription)"
         }
     }
 

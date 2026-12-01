@@ -25,6 +25,9 @@ public struct PlexHeaders {
     #else
     public static let platform = "iOS", device = "iPhone"
     #endif
+    /// The client profile Plex streams for. Plex has no "macOS" profile (it answers 400), and its tvOS one gives
+    /// HLS that every Apple player plays, so all our apps ask as tvOS.
+    public static let transcodePlatform = "tvOS"
 
     public static func make(clientID: String, token: String?) -> [String: String] {
         var h = [
@@ -218,6 +221,13 @@ public struct PlexServer: Codable, Hashable {
         try await get("/library/sections/\(section)/all?sort=titleSort").Metadata ?? []
     }
 
+    /// Movies, shows and episodes whose title matches.
+    public func search(_ query: String) async throws -> [PlexItem] {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return (try await get("/search?query=\(q)").Metadata ?? [])
+            .filter { ["movie", "show", "episode"].contains($0.type ?? "") }
+    }
+
     public func children(of ratingKey: String) async throws -> [PlexItem] {
         try await get("/library/metadata/\(ratingKey)/children").Metadata ?? []
     }
@@ -235,8 +245,9 @@ public struct PlexServer: Codable, Hashable {
         return c.url
     }
 
-    /// Direct play when Apple TV can open the file as is, else Plex remuxes (or transcodes) it to HLS.
-    public func playURL(for item: PlexItem) -> URL {
+    /// Direct play when Apple's player can open the file as is, else Plex remuxes (or transcodes) it to HLS.
+    /// Plex only starts an HLS session after a `decision` call with the same session and parameters.
+    public func playURL(for item: PlexItem) async throws -> URL {
         let media = item.media?.first
         let part = media?.parts?.first
         let container = (part?.container ?? media?.container ?? "").lowercased()
@@ -246,9 +257,8 @@ public struct PlexServer: Codable, Hashable {
             c.queryItems = [.init(name: "X-Plex-Token", value: token)]
             return c.url!
         }
-        var c = URLComponents(string: uri + "/video/:/transcode/universal/start.m3u8")!
         let session = UUID().uuidString
-        c.queryItems = [
+        let query: [URLQueryItem] = [
             .init(name: "path", value: "/library/metadata/\(item.ratingKey)"),
             .init(name: "mediaIndex", value: "0"), .init(name: "partIndex", value: "0"),
             .init(name: "protocol", value: "hls"), .init(name: "fastSeek", value: "1"),
@@ -257,10 +267,21 @@ public struct PlexServer: Codable, Hashable {
             .init(name: "videoQuality", value: "100"), .init(name: "maxVideoBitrate", value: "40000"),
             .init(name: "session", value: session), .init(name: "X-Plex-Session-Identifier", value: session),
             .init(name: "X-Plex-Token", value: token), .init(name: "X-Plex-Client-Identifier", value: clientID),
-            .init(name: "X-Plex-Product", value: PlexHeaders.product), .init(name: "X-Plex-Platform", value: PlexHeaders.platform),
+            .init(name: "X-Plex-Product", value: PlexHeaders.product),
+            .init(name: "X-Plex-Platform", value: PlexHeaders.transcodePlatform),
             .init(name: "X-Plex-Device", value: PlexHeaders.device),
         ]
-        return c.url!
+        var decision = URLComponents(string: uri + "/video/:/transcode/universal/decision")!
+        decision.queryItems = query
+        var req = URLRequest(url: decision.url!, timeoutInterval: 30)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw PlexError.http(http.statusCode, "the stream decision")
+        }
+        var start = URLComponents(string: uri + "/video/:/transcode/universal/start.m3u8")!
+        start.queryItems = query
+        return start.url!
     }
 
     /// The file's own dialogue subtitles as text, for fitting a community track to this copy. Prefers `lang`.

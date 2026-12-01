@@ -8,6 +8,7 @@ struct MacLibrary: View {
     @State private var selected: PlexDirectory?
     @State private var path = NavigationPath()
     @State private var error: String?
+    @State private var query = ""
 
     var body: some View {
         NavigationSplitView {
@@ -27,7 +28,9 @@ struct MacLibrary: View {
         } detail: {
             NavigationStack(path: $path) {
                 Group {
-                    if let selected {
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        MacSearchResults(query: query)
+                    } else if let selected {
                         MacGrid(section: selected)
                     } else {
                         Text(error ?? "Pick a library").foregroundStyle(.secondary)
@@ -42,6 +45,8 @@ struct MacLibrary: View {
                 }
             }
         }
+        .searchable(text: $query, placement: .toolbar, prompt: "Search movies and shows")
+        .onChange(of: query) { _, _ in path = NavigationPath() }
         .toolbar {
             ToolbarItem {
                 Picker("Trivia", selection: Bindable(model).level) {
@@ -107,6 +112,42 @@ struct MacGrid: View {
     }
 }
 
+struct MacSearchResults: View {
+    @Environment(MacModel.self) private var model
+    let query: String
+    @State private var items: [PlexItem]?
+
+    var body: some View {
+        ScrollView {
+            if let items {
+                if items.isEmpty { Text("Nothing matches “\(query)”.").foregroundStyle(.secondary).padding(40) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 170), spacing: 20)], spacing: 24) {
+                    ForEach(items) { item in
+                        NavigationLink(value: item) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                MacPoster(url: model.server?.imageURL(item.thumb, width: 300, height: 450))
+                                Text(item.title).font(.callout).lineLimit(1)
+                                Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(width: 150)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(24)
+            } else {
+                ProgressView().padding(60)
+            }
+        }
+        .navigationTitle("Search")
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(300))  // wait for typing to pause
+            if Task.isCancelled { return }
+            items = (try? await model.server?.search(query)) ?? []
+        }
+    }
+}
+
 struct MacChildren: View {
     @Environment(MacModel.self) private var model
     let parent: PlexItem
@@ -139,6 +180,7 @@ struct MacDetail: View {
     @State private var triviaError: String?
     @State private var loading = true
     @State private var proof: Note?
+    @State private var playError: String?
 
     var body: some View {
         let shown = full ?? item
@@ -158,6 +200,7 @@ struct MacDetail: View {
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .disabled(full == nil)
+                        if let playError { Text(playError).foregroundStyle(.red) }
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill").foregroundStyle(.tint)
                             if loading { Text("Looking for trivia…") }
@@ -183,9 +226,16 @@ struct MacDetail: View {
 
     private func play() {
         guard let server = model.server, let full else { return }
-        let req = PlayRequest(url: server.playURL(for: full), title: full.title)
-        if let trivia { model.pending[req.id] = trivia }
-        openWindow(value: req)
+        Task {
+            do {
+                let req = PlayRequest(url: try await server.playURL(for: full), title: full.title)
+                if let trivia { model.pending[req.id] = trivia }
+                playError = nil
+                openWindow(value: req)
+            } catch {
+                playError = "Plex couldn't start this video: \(error.localizedDescription)"
+            }
+        }
     }
 
     private func load() async {
