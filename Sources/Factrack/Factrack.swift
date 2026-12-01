@@ -51,8 +51,11 @@ public enum Factrack {
     /// Candidates, best first. official: the master's order. all: the master, then every other note.
     public static func ranked(_ bundle: TitleBundle, _ set: NoteSet) -> [Note] {
         var byID: [String: Note] = [:]
-        for n in bundle.notes { byID[n.id] = n }
-        let official = bundle.official.compactMap { byID[$0] }
+        for n in bundle.notes where !n.id.isEmpty && byID[n.id] == nil { byID[n.id] = n }  // the first note with an id wins
+        var official: [Note] = [], listed = Set<String>()
+        for id in bundle.official where listed.insert(id).inserted {
+            if let n = byID[id] { official.append(n) }
+        }
         if set == .official { return official }
         let seen = Set(official.map(\.id))
         let rest = byID.values.filter { !seen.contains($0.id) }.sorted { a, b in
@@ -67,6 +70,8 @@ public enum Factrack {
     /// Pick the notes for one set, level and language. Returns a ready-to-play track.
     public static func compile(_ bundle: TitleBundle, set: NoteSet = .official, level: Level = .medium,
                                lang: String = defaultLanguage) -> Track {
+        // Nobody has checked and ranked this title's notes yet: show them all rather than none.
+        let set: NoteSet = set == .official && ranked(bundle, .official).isEmpty ? .all : set
         let gap = level.gapMs
         var chosen: [Note] = []
         for note in ranked(bundle, set) {

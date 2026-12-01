@@ -77,8 +77,12 @@ public final class FactrackSession: @unchecked Sendable {
     private var cueKeys = Set<String>()
     private var lastStats: SyncStats?
     private let fittedByServer: Bool
+    /// The MPEG-TS time (90 kHz) of the copy's start, for HLS WebVTT segments (SPEC 6.1). Plex: the default.
+    public let tsZero: Int
 
-    public init(reference: Track, origin: Origin = .community, fittedByServer: Bool = false, bundle: TitleBundle? = nil) {
+    public init(reference: Track, origin: Origin = .community, fittedByServer: Bool = false, bundle: TitleBundle? = nil,
+                tsZero: Int = 900_000) {
+        self.tsZero = tsZero
         self.reference = reference
         self.current = reference
         self.origin = origin
@@ -122,7 +126,7 @@ public final class FactrackSession: @unchecked Sendable {
     public func notes(at ms: Int) -> [Note] { track.notes(at: ms) }
 
     /// Feed the copy's dialogue subtitles (SRT or WebVTT text, a whole file or one segment of a stream).
-    public func addSubtitles(_ text: String) { addCues(Factrack.parseSubtitles(text)) }
+    public func addSubtitles(_ text: String) { addCues(Factrack.parseSubtitles(text, tsZero: tsZero)) }
 
     /// Feed dialogue cues. Re-fits every note against all the cues seen so far. Ignored when the server fitted.
     public func addCues(_ new: [Cue]) {
@@ -134,7 +138,10 @@ public final class FactrackSession: @unchecked Sendable {
                 added = true
             }
             guard added else { return nil }
-            cues.sort { $0.startMs != $1.startMs ? $0.startMs < $1.startMs : $0.endMs < $1.endMs }
+            // By start, then end, in arrival order where both tie (a stable sort).
+            cues = cues.enumerated().sorted { a, b in
+                (a.element.startMs, a.element.endMs, a.offset) < (b.element.startMs, b.element.endMs, b.offset)
+            }.map(\.element)
             let fitted = refit()
             guard fitted.notes != current.notes else { return nil }
             current = fitted

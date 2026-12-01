@@ -198,7 +198,7 @@ public struct TitleBundle: Codable, Equatable, Sendable {
 }
 
 /// One dialogue subtitle of the copy being played (from `Factrack.parseSRT`).
-public struct Cue: Equatable, Hashable, Sendable {
+public struct Cue: Codable, Equatable, Hashable, Sendable {
     public var startMs: Int
     public var endMs: Int
     public var text: String
@@ -206,6 +206,10 @@ public struct Cue: Equatable, Hashable, Sendable {
 
     public init(startMs: Int, endMs: Int, text: String, lines: [String]? = nil) {
         self.startMs = startMs; self.endMs = endMs; self.text = text; self.lines = lines ?? [text]
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case startMs = "start_ms", endMs = "end_ms", text, lines
     }
 }
 

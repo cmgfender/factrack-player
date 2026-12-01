@@ -2,15 +2,21 @@ import Foundation
 import XCTest
 @testable import Factrack
 
-/// Every file in vectors/ (copied from cmgfender/factrack tests/vectors) must come out exactly as the Python
+/// The files in vectors/ (copied from cmgfender/factrack tests/vectors) must come out exactly as the Python
 /// reference says. Refresh them with scripts/update-vectors.sh.
+///
+/// This port conforms as a Fitter (sync/, session/, parse-timestamp-map.json) and covers most of the Reader and
+/// Renderer vectors. Not ported yet, so skipped: tolerant reading of unknown fields, categories and spoilers
+/// (compile/03, compile-options.json), untrusted markup and wide-script wrapping (render/06, render/07), WebVTT
+/// output (render/*.vtt), the combined track's vectors, merging and contribute links.
 final class ConformanceTests: XCTestCase {
     static let vectors = Bundle.module.url(forResource: "vectors", withExtension: nil)!
+    static let notPortedYet: Set<String> = ["03-tolerant-reading.json", "06-untrusted-markup.json", "07-wide-scripts.json"]
 
     func files(_ sub: String, _ ext: String) throws -> [URL] {
         let dir = Self.vectors.appendingPathComponent(sub)
         return try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == ext }
+            .filter { $0.pathExtension == ext && !Self.notPortedYet.contains($0.lastPathComponent) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
@@ -79,6 +85,43 @@ final class ConformanceTests: XCTestCase {
                            "\(f.lastPathComponent) track")
             assertSameJSON(try plain(got.stats), try plain(JSONSerialization.data(withJSONObject: expected["stats"]!)),
                            "\(f.lastPathComponent) stats")
+        }
+    }
+
+    func testSession() throws {
+        let fs = try files("session", "json")
+        XCTAssertFalse(fs.isEmpty)
+        for f in fs {
+            let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: f)) as! [String: Any]
+            let track = try JSONDecoder().decode(Track.self, from: JSONSerialization.data(withJSONObject: raw["track"]!))
+            let session = FactrackSession(reference: track, tsZero: raw["ts_zero"] as! Int)
+            let feeds = raw["feeds"] as! [String]
+            let expected = raw["expected"] as! [[String: Any]]
+            XCTAssertEqual(expected.count, feeds.count + 1, f.lastPathComponent)
+            for (k, want) in expected.enumerated() {
+                if k > 0 { session.addSubtitles(feeds[k - 1]) }
+                let label = "\(f.lastPathComponent) after \(k) feeds"
+                XCTAssertEqual(session.isFitted, want["fitted"] as? Bool, label)
+                assertSameJSON(try plain(session.track), try plain(JSONSerialization.data(withJSONObject: want["track"]!)),
+                               "\(label) track")
+                if let stats = want["stats"] as? [String: Any] {
+                    assertSameJSON(try plain(XCTUnwrap(session.stats)), try plain(JSONSerialization.data(withJSONObject: stats)),
+                                   "\(label) stats")
+                } else {
+                    XCTAssertNil(session.stats, label)
+                }
+            }
+        }
+    }
+
+    func testParseTimestampMap() throws {
+        let url = Self.vectors.appendingPathComponent("parse-timestamp-map.json")
+        let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [[String: Any]]
+        XCTAssertFalse(cases.isEmpty)
+        for (i, c) in cases.enumerated() {
+            let cues = Factrack.parseSubtitles(c["text"] as! String, tsZero: c["ts_zero"] as! Int)
+            assertSameJSON(try plain(cues), try plain(JSONSerialization.data(withJSONObject: c["expected"]!)),
+                           "parse-timestamp-map case \(i)")
         }
     }
 

@@ -3,9 +3,9 @@ import Foundation
 extension Factrack {
     // MARK: - Matching dialogue lines
 
-    static let foldFrom = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿāăąćĉċčďēĕėęěĝğġģĥĩīĭįĵķĺļľŀńņňŉōŏőŕŗřśŝşšţťũūŭůűųŵŷźżžſơưǎǐǒǔǖǘǚǜǟǡǧǩǫǭǰǵǹǻ"
+    static let foldFrom = "ςàáâãäåçèéêëìíîïñòóôõöùúûüýÿāăąćĉċčďēĕėęěĝğġģĥĩīĭįĵķĺļľŀńņňŉōŏőŕŗřśŝşšţťũūŭůűųŵŷźżžſơưǎǐǒǔǖǘǚǜǟǡǧǩǫǭǰǵǹǻ"
         + "ȁȃȅȇȉȋȍȏȑȓȕȗșțȟȧȩȫȭȯȱȳ"
-    static let foldTo = "aaaaaaceeeeiiiinooooouuuuyyaaaccccdeeeeegggghiiiijkllllnnnnooorrrssssttuuuuuuwyzzzsouaiouuuuuaagkoojgnaaaeeiioorruusthaeooooy"
+    static let foldTo = "σaaaaaaceeeeiiiinooooouuuuyyaaaccccdeeeeegggghiiiijkllllnnnnooorrrssssttuuuuuuwyzzzsouaiouuuuuaagkoojgnaaaeeiioorruusthaeooooy"
 
     static let foldMap: [Unicode.Scalar: Unicode.Scalar] = {
         var m: [Unicode.Scalar: Unicode.Scalar] = [:]
@@ -23,13 +23,26 @@ extension Factrack {
         }
     }
 
-    /// Words of a line for matching: lowercase, accents folded, anything but letters and digits is a space.
+    /// Chinese and Japanese characters: each counts as a word when matching (SPEC 2, "Wide scripts").
+    static let wideRanges: [ClosedRange<UInt32>] = [
+        0x2E80...0x2FFF, 0x3001...0x303F, 0x3040...0x31FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+        0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF, 0x20000...0x3FFFF,
+    ]
+
+    static func isWide(_ s: Unicode.Scalar) -> Bool { wideRanges.contains { $0.contains(s.value) } }
+
+    /// Words of a line for matching: lowercase, accents folded, anything but letters and digits is a space, and
+    /// each wide (Chinese or Japanese) character a word of its own.
     public static func normalize(_ text: String) -> [String] {
         var out = String.UnicodeScalarView()
-        for ch in text.unicodeScalars {
-            for low in String(ch).lowercased().unicodeScalars {
-                let f = foldMap[low] ?? low
-                out.append(isLetterOrDigit(f) ? f : " ")
+        for low in text.lowercased().unicodeScalars {
+            let f = foldMap[low] ?? low
+            if !isLetterOrDigit(f) {
+                out.append(" ")
+            } else if isWide(f) {
+                out.append(" "); out.append(f); out.append(" ")
+            } else {
+                out.append(f)
             }
         }
         return String(out).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -59,6 +72,7 @@ extension Factrack {
     static let agreeMs = 1500      // neighbouring shifts this close count as the same shift
     static let windowMs = 15 * 60_000  // look for an anchor line this far either side of where it's expected
     static let joinGapMs = 1500    // two back-to-back cues this close may be one line split in two
+    static let wrongLineMs = 10_000  // a match this far off from both (agreeing) neighbours found the wrong copy
     /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
     static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
 
@@ -73,19 +87,20 @@ extension Factrack {
         return [singles, pairs]
     }
 
-    static func match(_ text: String, expected: Int, groups: [[(Int, String)]]) -> Int? {
+    enum Found: Equatable { case one(Int), many, none }
+
+    /// Where this copy says `text`, within 15 minutes of `expected`: single cues first, then joined pairs.
+    /// A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`.
+    static func match(_ text: String, expected: Int, groups: [[(Int, String)]]) -> Found {
         for group in groups {
-            var best: Int?
-            for (start, line) in group {
-                if abs(start - expected) <= windowMs,
-                   best == nil || abs(start - expected) < abs(best! - expected),
-                   similar(text, line) {
-                    best = start
-                }
+            var hits = Set<Int>()
+            for (start, line) in group where abs(start - expected) <= windowMs && similar(text, line) {
+                hits.insert(start)
             }
-            if let best { return best }
+            if hits.count == 1 { return .one(hits.first!) }
+            if !hits.isEmpty { return .many }
         }
-        return nil
+        return .none
     }
 
     static func anchors(_ note: Note) -> [(String, Int)] {
@@ -115,13 +130,18 @@ extension Factrack {
         let notes = track.notes.sorted(by: byStartThenID)
         let groups = candidates(cues)
         var found: [Int: (ref: Int, at: Int)] = [:]
+        var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
         for (i, n) in notes.enumerated() {
+            var kinds: [Found] = []
             for (text, refMs) in anchors(n) {
-                if let at = match(text, expected: refMs, groups: groups) {
+                let kind = match(text, expected: refMs, groups: groups)
+                kinds.append(kind)
+                if case .one(let at) = kind {
                     found[i] = (refMs, at)
                     break
                 }
             }
+            if kinds.count > 1 && kinds.allSatisfy({ $0 == .none }) { absent.insert(i) }
         }
 
         // Speed: the candidate under which neighbouring matched lines jump least often (a jump is an added or
@@ -144,6 +164,17 @@ extension Factrack {
 
         var offsets: [Int: Int] = [:]
         for (i, f) in found { offsets[i] = f.at - scaled(f.ref, speed) }
+        // A match that disagrees with both neighbours, while they agree with each other, found the wrong copy of a
+        // repeated line: drop it, and the note borrows its neighbours' shift instead.
+        let order = offsets.keys.sorted()
+        var wrong = Set<Int>()
+        if order.count >= 3 {
+            for k in 1..<(order.count - 1) {
+                let p = offsets[order[k - 1]]!, m = offsets[order[k]]!, q = offsets[order[k + 1]]!
+                if abs(p - q) <= agreeMs && abs(m - p) > wrongLineMs && abs(m - q) > wrongLineMs { wrong.insert(order[k]) }
+            }
+        }
+        for i in wrong { offsets[i] = nil }
         let matched = offsets.keys.sorted()
         let uniform = !matched.isEmpty && (offsets.values.max()! - offsets.values.min()! <= agreeMs)
         var kept: [Note] = []
@@ -152,6 +183,9 @@ extension Factrack {
             let shift: Int, method: String
             if let o = offsets[i] {
                 shift = o; method = "anchor"
+            } else if !matched.isEmpty && absent.contains(i) {  // the copy has the scenes around it, not this one
+                hidden.append(n.id)
+                continue
             } else if !matched.isEmpty {
                 let before = matched.last { $0 < i }
                 let after = matched.first { $0 > i }

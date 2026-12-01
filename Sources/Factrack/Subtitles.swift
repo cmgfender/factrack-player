@@ -9,9 +9,13 @@ extension Factrack {
 
     private static let timeRE = try! NSRegularExpression(pattern: #"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"#)
     private static let tagsRE = try! NSRegularExpression(pattern: #"<[^>]+>|\{\\[^}]*\}"#)
-    private static let blockRE = try! NSRegularExpression(pattern: #"\r?\n\s*\r?\n"#)
+    /// The whitespace the spec trims (SPEC 6.1): Python's str.strip() set.
+    static let ws = CharacterSet(charactersIn: "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}")
+        .union(CharacterSet(charactersIn: Unicode.Scalar(UInt32(0x2000))!...Unicode.Scalar(UInt32(0x200A))!))
+    private static let wsClass = #"[\t\n\x{0B}\x{0C}\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]"#
+    private static let blockRE = try! NSRegularExpression(pattern: #"\r?\n"# + wsClass + #"*\r?\n"#)
 
-    private static func pyStrip(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static func pyStrip(_ s: String) -> String { s.trimmingCharacters(in: ws) }
 
     private static func ms(from line: String) -> Int? {
         let ns = line as NSString
@@ -59,28 +63,35 @@ extension Factrack {
     /// In an HLS WebVTT segment, `X-TIMESTAMP-MAP=LOCAL:L,MPEGTS:M` moves every cue by `-L + floor((M - tsZero) / 90)`.
     public static func parseSubtitles(_ text: String, tsZero: Int = 900_000) -> [Cue] { parseSRT(text, tsZero: tsZero) }
 
-    private static let tsMapRE = try! NSRegularExpression(pattern: #"X-TIMESTAMP-MAP=([^\r\n]*)"#)
+    private static let fullTimeRE = try! NSRegularExpression(pattern: #"^(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})$"#)
 
-    /// The shift an HLS WebVTT header asks for, in milliseconds.
-    static func timestampShift(_ text: String, tsZero: Int) -> Int {
-        let ns = text as NSString
-        guard let m = tsMapRE.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return 0 }
-        var local = 0, mpegts = tsZero
-        for part in ns.substring(with: m.range(at: 1)).split(separator: ",") {
-            let kv = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard kv.count == 2 else { continue }
-            if kv[0] == "LOCAL" { local = ms(from: kv[1]) ?? 0 }
-            if kv[0] == "MPEGTS" { mpegts = Int(kv[1]) ?? tsZero }
+    /// The shift an HLS WebVTT segment's `X-TIMESTAMP-MAP` header gives its cue times (SPEC 6.1), in milliseconds.
+    /// `header` is the first block of the WebVTT text.
+    static func timestampShift(_ header: String, tsZero: Int) -> Int {
+        for raw in header.components(separatedBy: "\n") {
+            let line = pyStrip(raw.hasSuffix("\r") ? String(raw.dropLast()) : raw)
+            guard line.hasPrefix("X-TIMESTAMP-MAP=") else { continue }
+            var local: Int?, mpegts: Int?
+            for part in line.dropFirst("X-TIMESTAMP-MAP=".count).components(separatedBy: ",") {
+                let kv = part.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+                let k = pyStrip(kv[0]), v = kv.count > 1 ? pyStrip(kv[1]) : ""
+                if k == "LOCAL",
+                   fullTimeRE.firstMatch(in: v, range: NSRange(location: 0, length: (v as NSString).length)) != nil {
+                    local = ms(from: v)
+                } else if k == "MPEGTS", !v.isEmpty, v.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                    mpegts = Int(v)
+                }
+            }
+            if let local, let mpegts { return floorDiv(mpegts - tsZero, 90) - local }
         }
-        return -local + floorDiv(mpegts - tsZero, 90)
+        return 0
     }
 
     /// A copy's dialogue subtitles, from SubRip (.srt) or WebVTT (.vtt) text, tags removed.
     public static func parseSRT(_ text: String, tsZero: Int = 900_000) -> [Cue] {
         var t = text
-        while t.hasPrefix("\u{FEFF}") { t.removeFirst() }
+        if t.unicodeScalars.first == "\u{FEFF}" { t.unicodeScalars.removeFirst() }
         let isVTT = t.hasPrefix("WEBVTT")
-        let shift = isVTT ? timestampShift(t, tsZero: tsZero) : 0
         t = pyStrip(t)
         let ns = t as NSString
         var blocks: [String] = []
@@ -90,6 +101,7 @@ extension Factrack {
             loc = m.range.location + m.range.length
         }
         blocks.append(ns.substring(from: loc))
+        let shift = isVTT ? timestampShift(blocks[0], tsZero: tsZero) : 0
 
         var cues: [Cue] = []
         for block in blocks {
@@ -107,7 +119,7 @@ extension Factrack {
                 return pyStrip(isVTT ? decodeEntities(stripped) : stripped)
             }.filter { !$0.isEmpty }
             if !body.isEmpty {
-                cues.append(Cue(startMs: start + shift, endMs: end + shift, text: body.joined(separator: " "), lines: body))
+                cues.append(Cue(startMs: max(0, start + shift), endMs: max(0, end + shift), text: body.joined(separator: " "), lines: body))
             }
         }
         return cues

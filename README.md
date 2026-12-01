@@ -103,7 +103,9 @@ Lower-level pieces, when you want them: `FactrackClient().track(...)` / `.bundle
 `Factrack.toSRT(track)` and `Factrack.toCombinedSRT(track, dialogue:)`.
 
 The library follows the [Factrack spec](https://github.com/cmgfender/factrack/blob/main/SPEC.md) and passes its shared
-conformance files (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`). Run `swift test`.
+conformance files for fitting (sync, live sessions, HLS timestamp maps) and most of the picking and rendering ones
+(`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`; the few not ported yet are listed in
+`ConformanceTests.swift`). Run `swift test`.
 
 **How this player does it** (a full example): `Sources/FactrackPlex` asks Plex for an HLS stream that carries the
 file's text subtitles (Plex only includes them while that subtitle track is selected on the file, so the player
