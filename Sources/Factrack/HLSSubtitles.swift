@@ -17,6 +17,9 @@ public struct HLSSubtitleFeed: Sendable {
     public var offsetMs: Int
     /// With a `position`, read at most this far ahead of playback.
     public var maxAheadMs = 180_000
+    /// With a `position`, an empty piece counts as "no dialogue here" only once playback is this far past it
+    /// (before that it may just not be made yet).
+    public var settleMs = 10_000
     public var session: URLSession
     /// Optional: told what the feed is doing (playlist found, pieces read, failures), for troubleshooting.
     public var onLog: (@Sendable (String) -> Void)?
@@ -83,6 +86,7 @@ public struct HLSSubtitleFeed: Sendable {
             }
             var next = 0
             var positioned = false
+            var done = Set<Int>()
             while !Task.isCancelled {
                 let listed: ([Segment], Bool)
                 do { listed = try await segmentList(playlistURL) } catch {
@@ -98,18 +102,17 @@ public struct HLSSubtitleFeed: Sendable {
                 }
                 var tries = 0
                 while next < segments.count && !Task.isCancelled {
+                    if done.contains(next) { next += 1; continue }
                     if let position {
                         let now = await position()
                         let seg = segments[next]
-                        if seg.endMs < now - 30_000 {
-                            // Playback jumped ahead (or we fell behind): carry on from the piece now playing.
-                            next = segments.firstIndex(where: { $0.endMs > now }) ?? next
-                            tries = 0
-                        } else if seg.startMs > now + maxAheadMs {
-                            // Far enough ahead of playback (or playback jumped back): don't make the server
-                            // produce parts nobody is watching yet, which could stall the video.
-                            try? await Task.sleep(nanoseconds: 3_000_000_000)
-                            continue
+                        if seg.endMs < now - 30_000 || seg.startMs > now + maxAheadMs {
+                            // Playback jumped (either way), or we fell behind: carry on from the piece now playing.
+                            if let j = segments.firstIndex(where: { $0.endMs > now }), j != next {
+                                next = j
+                                tries = 0
+                                continue
+                            }
                         }
                     }
                     let seg = segments[next]
@@ -120,13 +123,22 @@ public struct HLSSubtitleFeed: Sendable {
                     }
                     if let body = fetched {
                         var cues = Factrack.parseSubtitles(body)
-                        log("piece \(next) (\(seg.startMs / 1000)s): \(body.utf8.count) bytes, \(cues.count) cues"
-                            + (cues.first.map { ", first at \($0.startMs / 1000)s: \($0.text.prefix(40))" } ?? ""))
+                        if cues.isEmpty, let position, seg.endMs > (await position()) - settleMs {
+                            // Some servers (Plex) answer an empty piece for one they haven't made yet. Trust an
+                            // empty piece only once playback is well past it; until then, ask again.
+                            try? await Task.sleep(nanoseconds: 1_000_000_000)
+                            continue
+                        }
+                        if !cues.isEmpty {
+                            log("piece \(next) (\(seg.startMs / 1000)s): \(cues.count) cues, first at "
+                                + "\(cues[0].startMs / 1000)s: \(cues[0].text.prefix(40))")
+                        }
                         if offsetMs != 0 {
                             cues = cues.map { Cue(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs,
                                                   text: $0.text, lines: $0.lines) }
                         }
                         if !cues.isEmpty { onCues(cues) }
+                        done.insert(next)
                         next += 1
                         tries = 0
                     } else {
