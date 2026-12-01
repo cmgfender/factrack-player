@@ -130,7 +130,8 @@ public struct HLSSubtitleFeed: Sendable {
         return out
     }
 
-    static func languageCodes(_ lang: String) -> Set<String> {
+    /// The codes a language goes by in streams: "en" also matches "eng", and the other way round.
+    public static func languageCodes(_ lang: String) -> Set<String> {
         let l = lang.lowercased()
         let map = ["en": "eng", "es": "spa", "fr": "fre", "de": "ger", "it": "ita", "ja": "jpn", "pt": "por",
                    "nl": "dut", "sv": "swe", "da": "dan", "fi": "fin", "no": "nor", "ru": "rus", "zh": "chi",
