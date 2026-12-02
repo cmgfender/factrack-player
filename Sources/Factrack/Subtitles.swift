@@ -200,14 +200,8 @@ extension Factrack {
         return String(out)
     }
 
-    // Chinese and Japanese write without spaces between words, so each of their characters may start a new
-    // subtitle line and takes two columns of width (SPEC 2, "Wide scripts").
-    static let wideRanges: [ClosedRange<UInt32>] = [
-        0x2E80...0x2FFF, 0x3001...0x303F, 0x3040...0x31FF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
-        0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF, 0x20000...0x3FFFF,
-    ]
-
-    static func isWide(_ u: Unicode.Scalar) -> Bool { wideRanges.contains { $0.contains(u.value) } }
+    // Wide characters (Chinese and Japanese, `isWide` in Sync.swift) may start a new subtitle line and take two
+    // columns of width (SPEC 2, "Wide scripts").
 
     /// A line may not start with closing punctuation, or end with opening punctuation (kinsoku shori).
     static let noStart = Set("、。，．・：；？！ー）」』】〕〉》〙〗｝］〟’”ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".unicodeScalars)
