@@ -72,6 +72,23 @@ final class ConformanceTests: XCTestCase {
         }
     }
 
+    func testCompileOptions() throws {
+        let data = try Data(contentsOf: Self.vectors.appendingPathComponent("compile-options.json"))
+        let cases = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
+        XCTAssertFalse(cases.isEmpty)
+        for (i, c) in cases.enumerated() {
+            let bundle = try JSONDecoder().decode(TitleBundle.self,
+                                                  from: JSONSerialization.data(withJSONObject: c["bundle"]!))
+            let args = c["args"] as! [String: Any]
+            let got = Factrack.compile(bundle, set: Factrack.NoteSet(rawValue: args["set"] as! String)!,
+                                       level: Factrack.Level(rawValue: args["level"] as! String)!,
+                                       lang: args["lang"] as! String, categories: args["categories"] as? [String],
+                                       spoilers: args["spoilers"] as? Bool ?? true)
+            assertSameJSON(try plain(got), try plain(JSONSerialization.data(withJSONObject: c["expected"]!)),
+                           "compile-options #\(i) \(args)")
+        }
+    }
+
     func testSync() throws {
         let fs = try files("sync", "json")
         XCTAssertFalse(fs.isEmpty)

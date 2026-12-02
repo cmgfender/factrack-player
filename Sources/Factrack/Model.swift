@@ -139,6 +139,9 @@ public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// When the note leaves the screen.
     public var endMs: Int { startMs + durationMs }
 
+    /// The note gives away something that happens later (`"spoiler": true`; anything else counts as no).
+    public var isSpoiler: Bool { extra["spoiler"] == .bool(true) }
+
     /// Is the note on screen at `ms`?
     public func isShowing(at ms: Int) -> Bool { startMs <= ms && ms < endMs }
 
@@ -196,7 +199,13 @@ public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
 public struct Selection: Codable, Equatable, Hashable, Sendable {
     public var set: String
     public var level: String
-    public init(set: String, level: String) { self.set = set; self.level = level }
+    /// The expanded category filter, when one was used.
+    public var categories: [String]?
+    /// `false` when spoilers were left out; absent otherwise.
+    public var spoilers: Bool?
+    public init(set: String, level: String, categories: [String]? = nil, spoilers: Bool? = nil) {
+        self.set = set; self.level = level; self.categories = categories; self.spoilers = spoilers
+    }
 }
 
 /// A ready-to-play track (`factrack/0.2`): the notes to show for one set, level and language.

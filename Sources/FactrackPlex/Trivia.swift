@@ -12,6 +12,10 @@ public struct TriviaSettings: Sendable {
     public var level: Factrack.Level = .medium
     public var noteSet: Factrack.NoteSet = .all
     public var language: String = "en"
+    /// Only these categories or groups (e.g. ["trivia", "goofs"]); nil or empty means every kind.
+    public var categories: [String]?
+    /// False leaves out notes that give away something later.
+    public var spoilers: Bool = true
 
     public init() {}
 }
@@ -74,7 +78,8 @@ public enum TriviaLoader {
         var problem: String?
         do {
             if let s = try await FactrackSession.load(what, source: source, set: app.noteSet, level: app.level,
-                                                      lang: app.language) {
+                                                      lang: app.language, categories: app.categories,
+                                                      spoilers: app.spoilers) {
                 trivia = Trivia(session: s)
             }
         } catch {
@@ -82,7 +87,8 @@ public enum TriviaLoader {
         }
         if trivia == nil, source.mode != .server, let imdb,
            let sample = Samples.bundle(imdb: imdb, season: season, episode: episode) {
-            let track = Factrack.compile(sample, set: app.noteSet, level: app.level, lang: app.language)
+            let track = Factrack.compile(sample, set: app.noteSet, level: app.level, lang: app.language,
+                                         categories: app.categories, spoilers: app.spoilers)
             trivia = Trivia(session: FactrackSession(reference: track, bundle: sample), isSample: true)
         }
         guard let trivia else {

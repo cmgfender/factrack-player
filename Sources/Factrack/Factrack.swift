@@ -33,6 +33,27 @@ public enum Factrack {
 
     public static let defaultLanguage = "en"
 
+    /// Kinds of note in groups an app can offer as switches (SPEC 3.3). A note without a category counts as "other".
+    public static let categoryGroups: [String: [String]] = [
+        "trivia": ["production", "cast", "music", "location", "adaptation", "history", "reception"],
+        "goofs": ["continuity", "factual-error", "crew-visible", "anachronism", "revealing-mistake"],
+        "details": ["easter-egg", "reference", "quote"],
+        "other": ["other"],
+    ]
+
+    /// Every category (SPEC 3.3).
+    public static let categories: Set<String> = Set(categoryGroups.values.joined())
+
+    /// Categories and group names (e.g. ["goofs", "music"]) to the sorted list of categories they cover.
+    /// Unknown names are left out.
+    public static func expandCategories(_ names: [String]) -> [String] {
+        var out = Set<String>()
+        for name in names {
+            if let g = categoryGroups[name] { out.formUnion(g) } else if categories.contains(name) { out.insert(name) }
+        }
+        return out.sorted(by: idBefore)
+    }
+
     // MARK: - Picking notes
 
     /// The note's wording in `lang`, or nil if it has none.
@@ -67,14 +88,20 @@ public enum Factrack {
         return official + rest
     }
 
-    /// Pick the notes for one set, level and language. Returns a ready-to-play track.
+    /// Pick the notes for one set, level and language, optionally only some categories or groups (e.g. ["goofs"]) and
+    /// without spoilers (SPEC 4). Returns a ready-to-play track.
     public static func compile(_ bundle: TitleBundle, set: NoteSet = .official, level: Level = .medium,
-                               lang: String = defaultLanguage) -> Track {
+                               lang: String = defaultLanguage, categories: [String]? = nil,
+                               spoilers: Bool = true) -> Track {
+        let wanted: [String]? = (categories ?? []).isEmpty ? nil : expandCategories(categories!)
+        let wantedSet = wanted.map(Set.init)
         // Nobody has checked and ranked this title's notes yet: show them all rather than none.
         let set: NoteSet = set == .official && ranked(bundle, .official).isEmpty ? .all : set
         let gap = level.gapMs
         var chosen: [Note] = []
         for note in ranked(bundle, set) {
+            if let wantedSet, !wantedSet.contains((note.category ?? "").isEmpty ? "other" : note.category!) { continue }
+            if !spoilers && note.isSpoiler { continue }  // it gives away something that happens later
             guard let words = noteText(note, lang: lang) else { continue }
             let s = note.startMs, e = note.startMs + note.durationMs
             let clash = chosen.contains { c in
@@ -90,7 +117,8 @@ public enum Factrack {
         chosen.sort(by: byStartThenID)
         return Track(format: "factrack/0.2", title: bundle.title, ids: bundle.ids, episode: bundle.episode,
                      reference: bundle.reference, license: bundle.license, language: lang,
-                     selection: Selection(set: set.rawValue, level: level.rawValue), notes: chosen)
+                     selection: Selection(set: set.rawValue, level: level.rawValue, categories: wanted,
+                                          spoilers: spoilers ? nil : false), notes: chosen)
     }
 
     /// Every language the bundle has notes in.

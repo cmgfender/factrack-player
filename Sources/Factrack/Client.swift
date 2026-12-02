@@ -77,14 +77,15 @@ public struct FactrackServer: Sendable {
     /// Notes for one Plex item, timed to that file. Nil when the server has no track for it.
     /// `source` nil leaves the choice to the server's own setting (its owner's choice).
     public func notes(plexRatingKey: String, source: FactrackSource.Mode? = nil, set: Factrack.NoteSet = .official,
-                      level: Factrack.Level = .medium,
-                      lang: String = Factrack.defaultLanguage) async throws -> PlexNotes? {
+                      level: Factrack.Level = .medium, lang: String = Factrack.defaultLanguage,
+                      categories: [String]? = nil, spoilers: Bool = true) async throws -> PlexNotes? {
         var comps = URLComponents(url: base.appendingPathComponent("api/v1/plex/\(plexRatingKey)/notes"),
                                   resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "set", value: set.rawValue),
                             URLQueryItem(name: "level", value: level.rawValue),
                             URLQueryItem(name: "lang", value: lang)]
         if let source { comps.queryItems!.append(URLQueryItem(name: "source", value: source.rawValue)) }
+        comps.queryItems! += Self.pickItems(categories: categories, spoilers: spoilers)
         let (data, resp) = try await session.data(from: comps.url!)
         if let http = resp as? HTTPURLResponse {
             if http.statusCode == 404 { return nil }
@@ -100,7 +101,8 @@ extension FactrackServer {
     /// `source` nil leaves the choice to the server's own setting.
     public func track(imdb: String, season: Int? = nil, episode: Int? = nil, source: FactrackSource.Mode? = .both,
                       set: Factrack.NoteSet = .official, level: Factrack.Level = .medium,
-                      lang: String = Factrack.defaultLanguage) async throws -> Track? {
+                      lang: String = Factrack.defaultLanguage, categories: [String]? = nil,
+                      spoilers: Bool = true) async throws -> Track? {
         let path = FactrackClient.titlePath(imdb: imdb, season: season, episode: episode)
         var comps = URLComponents(url: base.appendingPathComponent("api/v1/tracks/\(path)"),
                                   resolvingAgainstBaseURL: false)!
@@ -110,12 +112,23 @@ extension FactrackServer {
         if let source {
             comps.queryItems!.append(URLQueryItem(name: "source", value: source == .community ? "both" : source.rawValue))
         }
+        comps.queryItems! += Self.pickItems(categories: categories, spoilers: spoilers)
         let (data, resp) = try await session.data(from: comps.url!)
         if let http = resp as? HTTPURLResponse {
             if http.statusCode == 404 { return nil }
             guard (200..<300).contains(http.statusCode) else { throw FactrackError.http(http.statusCode) }
         }
         return try JSONDecoder().decode(Track.self, from: data)
+    }
+}
+
+extension FactrackServer {
+    /// `categories=` and `spoilers=` for the server's pick (SPEC 10), left out when they don't narrow anything.
+    static func pickItems(categories: [String]?, spoilers: Bool) -> [URLQueryItem] {
+        var q: [URLQueryItem] = []
+        if let c = categories, !c.isEmpty { q.append(URLQueryItem(name: "categories", value: c.joined(separator: ","))) }
+        if !spoilers { q.append(URLQueryItem(name: "spoilers", value: "false")) }
+        return q
     }
 }
 
