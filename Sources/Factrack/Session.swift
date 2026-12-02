@@ -5,7 +5,7 @@ public struct FactrackSource: Sendable {
     public enum Mode: String, CaseIterable, Codable, Sendable {
         /// Only the community repository. Needs no server; notes are fitted on the device.
         case community
-        /// Only your Factrack server, which fits notes to the exact file.
+        /// Only your Factrack server, which fits notes to the exact file and serves what its owner chose.
         case server
         /// The server when it has the title, else the community repository.
         case both
@@ -93,19 +93,25 @@ public final class FactrackSession: @unchecked Sendable {
     /// Find the trivia for what's playing. Nil when nobody has written notes for it.
     public static func load(_ what: WhatsPlaying, source: FactrackSource = FactrackSource(),
                             set: Factrack.NoteSet = .official, level: Factrack.Level = .medium,
-                            lang: String = Factrack.defaultLanguage) async throws -> FactrackSession? {
+                            lang: String = Factrack.defaultLanguage, categories: [String]? = nil,
+                            spoilers: Bool = true) async throws -> FactrackSession? {
         var serverError: Error?
         if source.mode != .community, let url = source.server {
             let server = FactrackServer(base: url)
+            // "Only the server" means ask only it, and let it serve what its owner set it to (its own notes, and
+            // community notes too unless they turned that off). With both, ask it for both.
+            let serverSource: FactrackSource.Mode? = source.mode == .both ? .both : nil
             do {
                 if let key = what.plexRatingKey,
-                   let r = try await server.notes(plexRatingKey: key, set: set, level: level, lang: lang) {
+                   let r = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
+                                                  lang: lang, categories: categories, spoilers: spoilers) {
                     // Fitted to the exact Plex file when the server could read its subtitles.
                     return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false)
                 }
                 if let imdb = what.imdb,
                    let t = try await server.track(imdb: imdb, season: what.season, episode: what.episode,
-                                                  source: source.mode, set: set, level: level, lang: lang) {
+                                                  source: serverSource, set: set, level: level, lang: lang,
+                                                  categories: categories, spoilers: spoilers) {
                     return FactrackSession(reference: t, origin: .server)
                 }
             } catch {
@@ -119,7 +125,8 @@ public final class FactrackSession: @unchecked Sendable {
         guard let imdb = what.imdb else { return nil }
         guard let bundle = try await source.community.bundle(imdb: imdb, season: what.season, episode: what.episode)
         else { return nil }
-        return FactrackSession(reference: Factrack.compile(bundle, set: set, level: level, lang: lang), bundle: bundle)
+        return FactrackSession(reference: Factrack.compile(bundle, set: set, level: level, lang: lang,
+                                                           categories: categories, spoilers: spoilers), bundle: bundle)
     }
 
     /// Notes on screen at `ms`.
@@ -164,10 +171,12 @@ public final class FactrackSession: @unchecked Sendable {
     /// Switch to another set, level or language without downloading again (community notes only).
     /// Returns false when the notes came from a server (ask it again instead).
     @discardableResult
-    public func change(set: Factrack.NoteSet, level: Factrack.Level, lang: String = Factrack.defaultLanguage) -> Bool {
+    public func change(set: Factrack.NoteSet, level: Factrack.Level, lang: String = Factrack.defaultLanguage,
+                       categories: [String]? = nil, spoilers: Bool = true) -> Bool {
         guard let bundle else { return false }
         let t: Track = lock.withLock {
-            reference = Factrack.compile(bundle, set: set, level: level, lang: lang)
+            reference = Factrack.compile(bundle, set: set, level: level, lang: lang, categories: categories,
+                                         spoilers: spoilers)
             current = cues.isEmpty ? reference : refit()
             return current
         }
