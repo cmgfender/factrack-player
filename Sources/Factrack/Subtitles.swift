@@ -87,6 +87,42 @@ extension Factrack {
         return 0
     }
 
+    /// Is this a cue's timing line (a time on both sides of "-->")?
+    static func isTiming(_ line: String) -> Bool {
+        guard let r = line.range(of: "-->") else { return false }
+        return ms(from: String(line[..<r.lowerBound])) != nil && ms(from: String(line[r.upperBound...])) != nil
+    }
+
+    private static func isCueNumber(_ s: String) -> Bool {
+        let t = pyStrip(s)
+        return !t.isEmpty && t.unicodeScalars.allSatisfy { $0.properties.numericType == .decimal || $0.properties.numericType == .digit }
+    }
+
+    /// Each block's non-empty lines. A block holding a second timing line (a file missing the blank line between two
+    /// cues) is cut there, and a cue number on the line before it goes with the new cue (SPEC 6.1).
+    static func pieces(_ blocks: [String]) -> [[String]] {
+        var out: [[String]] = []
+        for block in blocks {
+            var cur: [String] = []
+            var seen = false
+            for raw in block.components(separatedBy: "\n") {
+                let ln = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+                if pyStrip(ln).isEmpty { continue }
+                let timing = isTiming(ln)
+                if seen && timing {
+                    var next: [String] = []
+                    if cur.count > 1, let last = cur.last, isCueNumber(last) { next = [cur.removeLast()] }
+                    out.append(cur)
+                    cur = next
+                }
+                seen = seen || timing
+                cur.append(ln)
+            }
+            out.append(cur)
+        }
+        return out
+    }
+
     /// A copy's dialogue subtitles, from SubRip (.srt) or WebVTT (.vtt) text, tags removed.
     public static func parseSRT(_ text: String, tsZero: Int = 900_000) -> [Cue] {
         var t = text
@@ -104,10 +140,7 @@ extension Factrack {
         let shift = isVTT ? timestampShift(blocks[0], tsZero: tsZero) : 0
 
         var cues: [Cue] = []
-        for block in blocks {
-            let lines = block.components(separatedBy: "\n")
-                .map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
-                .filter { !pyStrip($0).isEmpty }
+        for lines in pieces(blocks) {
             guard let ti = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
             let parts = lines[ti].components(separatedBy: "-->")
             let rest = parts.dropFirst().joined(separator: "-->")
@@ -151,17 +184,63 @@ extension Factrack {
 
     private static func len(_ s: String) -> Int { s.unicodeScalars.count }
 
+    /// Characters subtitle players read as markup (<i>, <font>, {\an8}) are shown as lookalikes instead, so a note's
+    /// text is always shown as written and can never restyle or move the subtitles.
+    static func plain(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in text.unicodeScalars {
+            switch u {
+            case "<": out.append("\u{2039}")
+            case ">": out.append("\u{203A}")
+            case "{": out.append("(")
+            case "}": out.append(")")
+            default: out.append(u)
+            }
+        }
+        return String(out)
+    }
+
+    // Wide characters (Chinese and Japanese, `isWide` in Sync.swift) may start a new subtitle line and take two
+    // columns of width (SPEC 2, "Wide scripts").
+
+    /// A line may not start with closing punctuation, or end with opening punctuation (kinsoku shori).
+    static let noStart = Set("、。，．・：；？！ー）」』】〕〉》〙〗｝］〟’”ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".unicodeScalars)
+    static let noEnd = Set("（「『【〔〈《〘〖｛［〝‘“".unicodeScalars)
+
+    /// How wide a line is: wide (Chinese and Japanese) characters count two, everything else one.
+    static func columns(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 + (isWide($1) ? 2 : 1) } }
+
+    /// (separator, piece) pairs a line may break between. Words are split at spaces; a word with wide characters
+    /// may also break before or after each of them, except where kinsoku forbids.
+    static func units(_ text: String) -> [(sep: String, piece: String)] {
+        var out: [(sep: String, piece: String)] = []
+        for word in text.components(separatedBy: " ") {
+            var piece = String.UnicodeScalarView()
+            var sep = " "
+            for ch in word.unicodeScalars {
+                if let prev = piece.last, isWide(ch) || isWide(prev), !noStart.contains(ch), !noEnd.contains(prev) {
+                    out.append((sep, String(piece)))
+                    piece = String.UnicodeScalarView()
+                    sep = ""
+                }
+                piece.append(ch)
+            }
+            out.append((sep, String(piece)))
+        }
+        return out
+    }
+
     static func wrap(_ text: String, width: Int = lineWidth) -> [String] {
         var lines: [String] = []
         var line = ""
-        for word in text.components(separatedBy: " ") {
+        for (sep, piece) in units(text) {
             if line.isEmpty {
-                line = word
-            } else if len(line) + 1 + len(word) <= width {
-                line += " " + word
+                line = piece
+            } else if columns(line) + columns(sep) + columns(piece) <= width {
+                line += sep + piece
             } else {
                 lines.append(line)
-                line = word
+                line = piece
             }
         }
         if !line.isEmpty { lines.append(line) }
@@ -199,7 +278,8 @@ extension Factrack {
     static func notePages(_ track: Track, prefix: String) -> [(Int, Int, [String])] {
         var out: [(Int, Int, [String])] = []
         for note in track.notes.sorted(by: byStartThenID) {
-            let text = pyStrip(prefix).isEmpty ? clean(note.text) : clean(prefix + clean(note.text))
+            let body = plain(clean(note.text))
+            let text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
             let pl = pages(text)
             for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: note.durationMs, pages: pl), pl) {
                 out.append((s, e, page))

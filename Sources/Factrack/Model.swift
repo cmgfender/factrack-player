@@ -83,6 +83,16 @@ public struct Translation: Codable, Equatable, Hashable, Sendable {
     public init(text: String? = nil, origin: String? = nil, reviewed: Bool? = nil) {
         self.text = text; self.origin = origin; self.reviewed = reviewed
     }
+
+    enum CodingKeys: String, CodingKey { case text, origin, reviewed }
+
+    /// Read tolerantly (SPEC 11.1): a field of the wrong type counts as missing.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try? c.decodeIfPresent(String.self, forKey: .text)
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
+        reviewed = try? c.decodeIfPresent(Bool.self, forKey: .reviewed)
+    }
 }
 
 /// How `Factrack.sync` placed a note: on its own line ("anchor"), by its neighbours ("neighbour"),
@@ -93,6 +103,10 @@ public struct SyncInfo: Codable, Equatable, Hashable, Sendable {
 }
 
 /// One trivia note.
+///
+/// Read tolerantly (SPEC 11.1): a note without a usable id, start, duration or text can't be decoded (lists of notes
+/// skip it), any other field of the wrong type counts as missing, and fields this version doesn't know are kept in
+/// `extra` and written back out unchanged.
 public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var format: String?
     public var id: String
@@ -109,15 +123,17 @@ public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var translations: [String: Translation]?
     public var author: String?
     public var sync: SyncInfo?
+    /// Fields this version of the library doesn't know, kept as they were.
+    public var extra: [String: JSONValue]
 
     public init(id: String, startMs: Int, durationMs: Int, anchor: Anchor? = nil, lang: String? = nil, text: String,
                 category: String? = nil, sources: [Source] = [], origin: String = "human", reviewed: Bool = false,
                 translatedFrom: String? = nil, translations: [String: Translation]? = nil, author: String? = nil,
-                sync: SyncInfo? = nil, format: String? = nil) {
+                sync: SyncInfo? = nil, format: String? = nil, extra: [String: JSONValue] = [:]) {
         self.format = format; self.id = id; self.startMs = startMs; self.durationMs = durationMs; self.anchor = anchor
         self.lang = lang; self.text = text; self.category = category; self.sources = sources; self.origin = origin
         self.reviewed = reviewed; self.translatedFrom = translatedFrom; self.translations = translations
-        self.author = author; self.sync = sync
+        self.author = author; self.sync = sync; self.extra = extra
     }
 
     /// When the note leaves the screen.
@@ -126,9 +142,54 @@ public struct Note: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Is the note on screen at `ms`?
     public func isShowing(at ms: Int) -> Bool { startMs <= ms && ms < endMs }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case format, id, startMs = "start_ms", durationMs = "duration_ms", anchor, lang, text, category, sources, origin
         case reviewed, translatedFrom = "translated_from", translations, author, sync
+    }
+
+    struct NotUsable: Error {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = try? c.decode(String.self, forKey: .id), !id.isEmpty,
+              let start = c.wholeNumber(.startMs), start >= 0,
+              let duration = c.wholeNumber(.durationMs), duration >= 1,
+              let text = try? c.decode(String.self, forKey: .text), !text.isEmpty
+        else { throw NotUsable() }
+        self.id = id; startMs = start; durationMs = duration; self.text = text
+        format = try? c.decodeIfPresent(String.self, forKey: .format)
+        anchor = try? c.decodeIfPresent(Anchor.self, forKey: .anchor)
+        lang = try? c.decodeIfPresent(String.self, forKey: .lang)
+        category = try? c.decodeIfPresent(String.self, forKey: .category)
+        sources = (try? c.decodeIfPresent([Source].self, forKey: .sources)) ?? []
+        let o = try? c.decodeIfPresent(String.self, forKey: .origin)
+        origin = (o?.isEmpty ?? true) ? "ai" : o!  // a missing origin counts as AI-written
+        reviewed = (try? c.decodeIfPresent(Bool.self, forKey: .reviewed)) == true  // anything but true: not reviewed
+        translatedFrom = try? c.decodeIfPresent(String.self, forKey: .translatedFrom)
+        translations = (try? c.decodeIfPresent([String: Lossy<Translation>].self, forKey: .translations))
+            .map { $0.compactMapValues(\.value) }
+        author = try? c.decodeIfPresent(String.self, forKey: .author)
+        sync = try? c.decodeIfPresent(SyncInfo.self, forKey: .sync)
+        let known = Set(CodingKeys.allCases.map(\.rawValue))
+        let all = try decoder.container(keyedBy: AnyKey.self)
+        var extra: [String: JSONValue] = [:]
+        for k in all.allKeys where !known.contains(k.stringValue) {
+            if let v = try? all.decode(JSONValue.self, forKey: k) { extra[k.stringValue] = v }
+        }
+        self.extra = extra
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: AnyKey.self)
+        func put<T: Encodable>(_ key: CodingKeys, _ v: T?) throws {
+            if let v { try c.encode(v, forKey: AnyKey(key.rawValue)) }
+        }
+        for (k, v) in extra { try c.encode(v, forKey: AnyKey(k)) }
+        try put(.format, format); try put(.id, id); try put(.startMs, startMs); try put(.durationMs, durationMs)
+        try put(.anchor, anchor); try put(.lang, lang); try put(.text, text); try put(.category, category)
+        try put(.sources, sources); try put(.origin, origin); try put(.reviewed, reviewed)
+        try put(.translatedFrom, translatedFrom); try put(.translations, translations); try put(.author, author)
+        try put(.sync, sync)
     }
 }
 
@@ -159,6 +220,24 @@ public struct Track: Codable, Equatable, Sendable {
 
     /// Notes on screen at `ms` (zero or one in a compiled track).
     public func notes(at ms: Int) -> [Note] { notes.filter { $0.isShowing(at: ms) } }
+
+    enum CodingKeys: String, CodingKey {
+        case format, title, ids, episode, reference, license, language, selection, notes
+    }
+
+    /// Read tolerantly (SPEC 11.1): notes a reader can't use are skipped, never an error.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try? c.decodeIfPresent(String.self, forKey: .format)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        ids = try? c.decodeIfPresent(IDs.self, forKey: .ids)
+        episode = try? c.decodeIfPresent(Episode.self, forKey: .episode)
+        reference = try? c.decodeIfPresent(Reference.self, forKey: .reference)
+        license = try? c.decodeIfPresent(String.self, forKey: .license)
+        language = try? c.decodeIfPresent(String.self, forKey: .language)
+        selection = try? c.decodeIfPresent(Selection.self, forKey: .selection)
+        notes = c.lossy(Note.self, .notes)
+    }
 }
 
 /// Everything written for a title (`factrack-bundle/0.2`): every note plus the official master, best first.
@@ -186,14 +265,14 @@ public struct TitleBundle: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        format = try c.decodeIfPresent(String.self, forKey: .format)
-        title = try c.decodeIfPresent(String.self, forKey: .title)
-        ids = try c.decodeIfPresent(IDs.self, forKey: .ids)
-        episode = try c.decodeIfPresent(Episode.self, forKey: .episode)
-        reference = try c.decodeIfPresent(Reference.self, forKey: .reference)
-        license = try c.decodeIfPresent(String.self, forKey: .license)
-        official = try c.decodeIfPresent([String].self, forKey: .official) ?? []
-        notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
+        format = try? c.decodeIfPresent(String.self, forKey: .format)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        ids = try? c.decodeIfPresent(IDs.self, forKey: .ids)
+        episode = try? c.decodeIfPresent(Episode.self, forKey: .episode)
+        reference = try? c.decodeIfPresent(Reference.self, forKey: .reference)
+        license = try? c.decodeIfPresent(String.self, forKey: .license)
+        official = c.lossy(String.self, .official)
+        notes = c.lossy(Note.self, .notes)
     }
 }
 
@@ -226,5 +305,70 @@ public struct SyncStats: Codable, Equatable, Sendable {
 
     public init(notes: Int, anchored: Int, hidden: [String], speed: Double) {
         self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed
+    }
+}
+
+// MARK: - Reading tolerantly
+
+/// Any JSON value, for fields this version of the library doesn't know.
+public enum JSONValue: Codable, Equatable, Hashable, Sendable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Int.self) { self = .int(v) }
+        else if let v = try? c.decode(Double.self) { self = .double(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([JSONValue].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .int(let v): try c.encode(v)
+        case .double(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
+    }
+}
+
+struct AnyKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(_ s: String) { stringValue = s }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+/// Decodes as nil instead of failing, so one bad entry doesn't sink the whole list.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+extension KeyedDecodingContainer {
+    /// The entries of a list that can be read; anything else (including a list that isn't one) is skipped.
+    func lossy<T: Decodable>(_ type: T.Type, _ key: Key) -> [T] {
+        (try? decodeIfPresent([Lossy<T>].self, forKey: key))?.compactMap(\.value) ?? []
+    }
+
+    /// A whole number (not true/false, not a string, not a fraction), or nil.
+    func wholeNumber(_ key: Key) -> Int? {
+        guard let v = try? decodeIfPresent(JSONValue.self, forKey: key) else { return nil }
+        if case .int(let n) = v { return n }
+        return nil
     }
 }

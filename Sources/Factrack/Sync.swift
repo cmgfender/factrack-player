@@ -126,6 +126,7 @@ extension Factrack {
     ///
     /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene.
     public static func sync(_ track: Track, cues: [Cue]) -> (track: Track, stats: SyncStats) {
+        let cues = cues.filter { $0.startMs >= 0 && $0.endMs >= 0 }  // cues that aren't cues fit nothing
         var out = track
         let notes = track.notes.sorted(by: byStartThenID)
         let groups = candidates(cues)
