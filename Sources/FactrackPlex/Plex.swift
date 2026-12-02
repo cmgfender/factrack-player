@@ -150,6 +150,13 @@ public struct PlexItem: Decodable, Identifiable, Hashable {
         public let key: String?
         public let displayTitle: String?
         public let selected: Bool?
+        /// Only the lines in another language (or signs), not the whole dialogue.
+        public let forced: Bool?
+
+        /// Text dialogue that can line notes up: not forced, and not a track Factrack itself wrote (zxx, mis).
+        public var isDialogue: Bool {
+            streamType == 3 && !(forced ?? false) && !["zxx", "mis"].contains((languageCode ?? "").lowercased())
+        }
     }
     public struct Part: Decodable, Hashable {
         public let id: Int?
@@ -283,7 +290,7 @@ public struct PlexServer: Codable, Hashable {
 
         // The text subtitle track to carry, if asked for.
         let streams = part?.streams ?? []
-        let subs = streams.filter { $0.streamType == 3 && Self.textSubtitleCodecs.contains(($0.codec ?? "").lowercased()) }
+        let subs = streams.filter { $0.isDialogue && Self.textSubtitleCodecs.contains(($0.codec ?? "").lowercased()) }
         let langs: Set<String> = lang.map { HLSSubtitleFeed.languageCodes($0) } ?? []
         let chosen = lang == nil ? nil : (subs.first { langs.contains(($0.languageCode ?? "").lowercased()) } ?? subs.first)
         let previous = streams.first { $0.streamType == 3 && ($0.selected ?? false) }?.id ?? 0
@@ -373,8 +380,8 @@ public struct PlexServer: Codable, Hashable {
     /// The file's own dialogue subtitles as text, for fitting a community track to this copy. Prefers `lang`.
     public func dialogueSubtitles(for item: PlexItem, lang: String) async -> String? {
         let streams = item.media?.first?.parts?.first?.streams ?? []
-        let text = streams.filter { $0.streamType == 3 && ["srt", "subrip"].contains(($0.codec ?? "").lowercased()) }
-        let langs = lang == "en" ? ["en", "eng"] : [lang]
+        let text = streams.filter { $0.isDialogue && ["srt", "subrip"].contains(($0.codec ?? "").lowercased()) }
+        let langs = HLSSubtitleFeed.languageCodes(lang)
         let ordered = text.filter { langs.contains(($0.languageCode ?? "").lowercased()) }
             + text.filter { !langs.contains(($0.languageCode ?? "").lowercased()) }
         for s in ordered {
