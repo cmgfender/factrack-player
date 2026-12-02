@@ -5,7 +5,7 @@ public struct FactrackSource: Sendable {
     public enum Mode: String, CaseIterable, Codable, Sendable {
         /// Only the community repository. Needs no server; notes are fitted on the device.
         case community
-        /// Only your Factrack server, which fits notes to the exact file.
+        /// Only your Factrack server, which fits notes to the exact file and serves what its owner chose.
         case server
         /// The server when it has the title, else the community repository.
         case both
@@ -97,15 +97,19 @@ public final class FactrackSession: @unchecked Sendable {
         var serverError: Error?
         if source.mode != .community, let url = source.server {
             let server = FactrackServer(base: url)
+            // "Only the server" means ask only it, and let it serve what its owner set it to (its own notes, and
+            // community notes too unless they turned that off). With both, ask it for both.
+            let serverSource: Mode? = source.mode == .both ? .both : nil
             do {
                 if let key = what.plexRatingKey,
-                   let r = try await server.notes(plexRatingKey: key, set: set, level: level, lang: lang) {
+                   let r = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
+                                                  lang: lang) {
                     // Fitted to the exact Plex file when the server could read its subtitles.
                     return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false)
                 }
                 if let imdb = what.imdb,
                    let t = try await server.track(imdb: imdb, season: what.season, episode: what.episode,
-                                                  source: source.mode, set: set, level: level, lang: lang) {
+                                                  source: serverSource, set: set, level: level, lang: lang) {
                     return FactrackSession(reference: t, origin: .server)
                 }
             } catch {
