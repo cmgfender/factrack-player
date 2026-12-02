@@ -38,12 +38,12 @@ public enum Factrack {
     /// The note's wording in `lang`, or nil if it has none.
     public static func noteText(_ note: Note, lang: String) -> (text: String, origin: String, reviewed: Bool,
                                                                translatedFrom: String?)? {
-        let own = note.lang ?? defaultLanguage
+        let own = (note.lang ?? "").isEmpty ? defaultLanguage : note.lang!
         if own == lang {
             return (note.text, note.origin, note.reviewed, nil)
         }
         if let tr = note.translations?[lang], let text = tr.text, !text.isEmpty {
-            return (text, tr.origin ?? "ai", tr.reviewed ?? false, own)
+            return (text, (tr.origin ?? "").isEmpty ? "ai" : tr.origin!, tr.reviewed == true, own)
         }
         return nil
     }
@@ -62,7 +62,7 @@ public enum Factrack {
             let ka = (a.reviewed ? 0 : 1, a.origin == "human" ? 0 : 1), kb = (b.reviewed ? 0 : 1, b.origin == "human" ? 0 : 1)
             if ka != kb { return ka < kb }
             if a.startMs != b.startMs { return a.startMs < b.startMs }
-            return a.id < b.id
+            return idBefore(a.id, b.id)
         }
         return official + rest
     }
@@ -84,7 +84,7 @@ public enum Factrack {
             var out = note
             out.lang = nil; out.translations = nil; out.author = nil; out.format = nil
             out.text = words.text; out.origin = words.origin; out.reviewed = words.reviewed
-            out.translatedFrom = words.translatedFrom
+            if let from = words.translatedFrom { out.translatedFrom = from }
             chosen.append(out)
         }
         chosen.sort(by: byStartThenID)
@@ -97,13 +97,18 @@ public enum Factrack {
     public static func languages(_ bundle: TitleBundle) -> [String] {
         var langs = Set<String>()
         for n in bundle.notes {
-            langs.insert(n.lang ?? defaultLanguage)
+            langs.insert((n.lang ?? "").isEmpty ? defaultLanguage : n.lang!)
             for (k, v) in n.translations ?? [:] where !(v.text ?? "").isEmpty { langs.insert(k) }
         }
         return langs.sorted()
     }
 
     static func byStartThenID(_ a: Note, _ b: Note) -> Bool {
-        a.startMs != b.startMs ? a.startMs < b.startMs : a.id < b.id
+        a.startMs != b.startMs ? a.startMs < b.startMs : idBefore(a.id, b.id)
+    }
+
+    /// Ids sort by Unicode code point, as in every other Factrack library (not by Swift's String ordering).
+    static func idBefore(_ a: String, _ b: String) -> Bool {
+        a.unicodeScalars.map(\.value).lexicographicallyPrecedes(b.unicodeScalars.map(\.value))
     }
 }

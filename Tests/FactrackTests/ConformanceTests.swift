@@ -5,13 +5,13 @@ import XCTest
 /// The files in vectors/ (copied from cmgfender/factrack tests/vectors) must come out exactly as the Python
 /// reference says. Refresh them with scripts/update-vectors.sh.
 ///
-/// This port conforms as a Fitter (sync/, session/, parse-timestamp-map.json) and covers most of the Reader and
-/// Renderer vectors. Not ported yet, so skipped: tolerant reading of unknown fields, categories and spoilers
-/// (compile/03, compile-options.json), untrusted markup and wide-script wrapping (render/06, render/07), WebVTT
-/// output (render/*.vtt), the combined track's vectors, merging and contribute links.
+/// This port conforms as a Fitter (sync/, session/, parse-timestamp-map.json) and as a Reader and Renderer for every
+/// compile/ and render/ .srt vector, including tolerant reading, untrusted markup and wide scripts. Not ported yet:
+/// category and spoiler options (compile-options.json), WebVTT output (render/*.vtt), the combined track's vectors,
+/// merging and contribute links.
 final class ConformanceTests: XCTestCase {
     static let vectors = Bundle.module.url(forResource: "vectors", withExtension: nil)!
-    static let notPortedYet: Set<String> = ["03-tolerant-reading.json", "06-untrusted-markup.json", "07-wide-scripts.json"]
+    static let notPortedYet: Set<String> = []
 
     func files(_ sub: String, _ ext: String) throws -> [URL] {
         let dir = Self.vectors.appendingPathComponent(sub)
@@ -131,6 +131,17 @@ final class ConformanceTests: XCTestCase {
             let data = try Data(contentsOf: f)
             assertSameJSON(try plain(JSONDecoder().decode(Track.self, from: data)), try plain(data), f.lastPathComponent)
         }
+    }
+
+    func testUnusableNotesAreSkippedNotFatal() throws {
+        let json = #"{"notes": [{"id": "a", "start_ms": 1000, "duration_ms": 3000, "text": "x", "spoiler": true},"#
+            + #" "not a note", {"id": "b", "start_ms": "5", "duration_ms": 3000, "text": "y"}]}"#
+        let track = try JSONDecoder().decode(Track.self, from: Data(json.utf8))
+        XCTAssertEqual(track.notes.map(\.id), ["a"])
+        XCTAssertEqual(track.notes[0].origin, "ai")
+        XCTAssertEqual(track.notes[0].extra["spoiler"], .bool(true))
+        let again = try JSONSerialization.jsonObject(with: JSONEncoder().encode(track)) as! [String: Any]
+        XCTAssertEqual(((again["notes"] as! [[String: Any]])[0]["spoiler"] as? Bool), true)
     }
 
     func testNotesAt() {
