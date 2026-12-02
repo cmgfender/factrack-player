@@ -33,9 +33,10 @@ xcodebuild -project App/FactrackPlayer.xcodeproj -scheme FactrackPlayer -configu
 
 echo "Starting the Apple TV simulator…"
 xcrun simctl boot "$DEVICE" 2>/dev/null || true
-open -a Simulator
+# Newer Xcode calls the simulator app "Device Hub"; older ones call it "Simulator".
+open -a "Device Hub" 2>/dev/null || open -a Simulator 2>/dev/null || echo "Could not open the simulator window; the app still runs."
 xcrun simctl bootstatus "$DEVICE" -b >/dev/null
 xcrun simctl install "$DEVICE" App/build/Build/Products/Debug-appletvsimulator/FactrackPlayer.app
 xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true
 xcrun simctl launch "$DEVICE" "$BUNDLE" "${ARGS[@]}" >/dev/null
-echo "Running. In the simulator, use the arrow keys and Return (Esc is Menu), or Window > Show Apple TV Remote."
+echo "Running. In the Apple TV window (Device Hub or Simulator), use the arrow keys and Return (Esc is Menu), or Window > Show Apple TV Remote."
