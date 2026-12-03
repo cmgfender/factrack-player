@@ -14,121 +14,101 @@
     {
       "id": "demo-1",
       "start_ms": 4000,
-      "duration_ms": 12000,
+      "duration_ms": 10500,
       "anchor": {
         "text": "(demo)",
         "cue_start_ms": 4000
       },
-      "text": "Factrack notes pop up here, in the corner, so they never cover the dialogue subtitles.",
-      "category": "other",
+      "text": "This is the Evans City Cemetery, near Evans City, Pennsylvania.",
+      "category": "location",
       "sources": [
         {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+          "name": "Wikipedia: Night of the Living Dead",
+          "url": "https://en.wikipedia.org/w/index.php?title=Night_of_the_Living_Dead&oldid=1389058503",
+          "quote": "the opening sequence was shot at the Evans City Cemetery on Franklin Road, south of the borough"
         }
       ],
-      "origin": "human",
-      "reviewed": true
+      "origin": "ai",
+      "reviewed": false
     },
     {
       "id": "demo-2",
-      "start_ms": 26000,
-      "duration_ms": 12000,
+      "start_ms": 19000,
+      "duration_ms": 10500,
       "anchor": {
         "text": "(demo)",
-        "cue_start_ms": 26000
+        "cue_start_ms": 19000
       },
-      "text": "Every note carries its proof: swipe down on the remote to see the source passage and a QR code to open it.",
-      "category": "other",
+      "text": "Russell Streiner, who plays Johnny, was also one of the film's producers. The credits list him only as a producer.",
+      "category": "cast",
       "sources": [
         {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+          "name": "Wikipedia: Night of the Living Dead",
+          "url": "https://en.wikipedia.org/w/index.php?title=Night_of_the_Living_Dead&oldid=1389058503",
+          "quote": "Streiner, Romero's business partner at The Latent Image, was one of the film's producers. In the film's credits, he is listed solely as a producer."
         }
       ],
-      "origin": "human",
-      "reviewed": true
+      "origin": "ai",
+      "reviewed": false
     },
     {
       "id": "demo-3",
-      "start_ms": 48000,
-      "duration_ms": 12000,
+      "start_ms": 34000,
+      "duration_ms": 10500,
       "anchor": {
         "text": "(demo)",
-        "cue_start_ms": 48000
+        "cue_start_ms": 34000
       },
-      "text": "Notes are pinned to a line of dialogue, so they land on the right moment in your copy, even a different cut.",
+      "text": "The cast changed, rewrote or made up much of the dialogue.",
       "category": "production",
       "sources": [
         {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+          "name": "Wikipedia: Night of the Living Dead",
+          "url": "https://en.wikipedia.org/w/index.php?title=Night_of_the_Living_Dead&oldid=1389058503",
+          "quote": "Much of the dialogue was altered, rewritten, or improvised by the cast."
         }
       ],
-      "origin": "human",
-      "reviewed": true
+      "origin": "ai",
+      "reviewed": false
     },
     {
       "id": "demo-4",
-      "start_ms": 70000,
-      "duration_ms": 12000,
+      "start_ms": 50000,
+      "duration_ms": 10500,
       "anchor": {
         "text": "(demo)",
-        "cue_start_ms": 70000
+        "cue_start_ms": 50000
       },
-      "text": "Use the trivia button in the transport bar to switch between Off, Light, Medium and Heavy.",
-      "category": "other",
+      "text": "The man in the cemetery is played by Bill Hinzman. He is the first ghoul Barbra and Johnny meet.",
+      "category": "cast",
       "sources": [
         {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+          "name": "Wikipedia: Night of the Living Dead",
+          "url": "https://en.wikipedia.org/w/index.php?title=Night_of_the_Living_Dead&oldid=1389058503",
+          "quote": "Hinzman played the first ghoul encountered by Barbra and Johnny in the cemetery"
         }
       ],
-      "origin": "human",
-      "reviewed": true
+      "origin": "ai",
+      "reviewed": false
     },
     {
       "id": "demo-5",
-      "start_ms": 92000,
-      "duration_ms": 12000,
+      "start_ms": 63500,
+      "duration_ms": 10500,
       "anchor": {
         "text": "(demo)",
-        "cue_start_ms": 92000
+        "cue_start_ms": 63500
       },
-      "text": "This clip is Apple's public HLS test stream, so the demo works without a Plex server.",
+      "text": "The copyright notice was dropped by accident when the film's title was changed. That put the film in the public domain in the United States.",
       "category": "history",
       "sources": [
         {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
+          "name": "Wikipedia: Night of the Living Dead",
+          "url": "https://en.wikipedia.org/w/index.php?title=Night_of_the_Living_Dead&oldid=1389058503",
+          "quote": "In the United States, Night of the Living Dead was mistakenly released into the public domain because the original distributor failed to replace the copyright notice when changing the film's name."
         }
       ],
-      "origin": "human",
-      "reviewed": true
-    },
-    {
-      "id": "demo-6",
-      "start_ms": 114000,
-      "duration_ms": 12000,
-      "anchor": {
-        "text": "(demo)",
-        "cue_start_ms": 114000
-      },
-      "text": "Notes marked Unreviewed are waiting for a person to check them against their proof.",
-      "category": "other",
-      "sources": [
-        {
-          "name": "Factrack format specification",
-          "url": "https://github.com/cmgfender/factrack/blob/main/SPEC.md",
-          "quote": "Every note carries its proof. A note without a source link and the exact source passage that supports it is invalid."
-        }
-      ],
-      "origin": "human",
+      "origin": "ai",
       "reviewed": false
     }
   ]
