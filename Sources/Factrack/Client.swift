@@ -4,6 +4,8 @@ import Foundation
 public struct FactrackClient: Sendable {
     public static let dist = URL(string: "https://raw.githubusercontent.com/cmgfender/factrack/dist")!
 
+    static let maxBytes = 16_000_000
+
     public var base: URL
     public var session: URLSession
 
@@ -35,10 +37,17 @@ public struct FactrackClient: Sendable {
     func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T? {
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.setValue("factrack-swift", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await session.data(for: req)
+        let (bytes, resp) = try await session.bytes(for: req)
         if let http = resp as? HTTPURLResponse {
-            if http.statusCode == 404 { return nil }
-            guard (200..<300).contains(http.statusCode) else { throw FactrackError.http(http.statusCode) }
+            if http.statusCode == 404 { bytes.task.cancel(); return nil }
+            guard (200..<300).contains(http.statusCode) else { bytes.task.cancel(); throw FactrackError.http(http.statusCode) }
+        }
+        // SPEC 12: refuse a file larger than 16 MB, without downloading the rest of it.
+        guard resp.expectedContentLength <= Int64(Self.maxBytes) else { bytes.task.cancel(); throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await b in bytes {
+            data.append(b)
+            if data.count > Self.maxBytes { bytes.task.cancel(); throw URLError(.dataLengthExceedsMaximum) }
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
