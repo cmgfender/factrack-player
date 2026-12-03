@@ -110,7 +110,8 @@ struct MacNoteCard: View {
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    if !note.reviewed { Text("Unreviewed").foregroundStyle(.orange) }
+                    if Factrack.unchecked(note) { Text(Factrack.uncheckedLabel).foregroundStyle(.orange) }
+                    else if !note.reviewed { Text("Unreviewed").foregroundStyle(.orange) }
                     if let s = note.sources.first { Text(s.name) }
                     Text("Click for proof")
                 }

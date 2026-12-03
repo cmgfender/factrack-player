@@ -295,8 +295,9 @@ struct MacBadges: View {
     var body: some View {
         HStack(spacing: 6) {
             if let c = note.category { badge(c.capitalized, .gray) }
-            if !note.reviewed { badge("Unreviewed", .orange) }
-            if note.origin == "ai" { badge("AI-written", .gray) }
+            if Factrack.unchecked(note) { badge(Factrack.uncheckedLabel, .orange) }  // SPEC 5
+            else if !note.reviewed { badge("Unreviewed", .orange) }
+            else if note.origin == "ai" { badge("AI-written", .gray) }
         }
     }
 
@@ -316,6 +317,10 @@ struct MacProof: View {
                 Text(note.text).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 MacBadges(note: note)
+            }
+            if Factrack.unchecked(note) {
+                Label(Factrack.uncheckedWarning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(note.sources.enumerated()), id: \.offset) { _, src in
                 VStack(alignment: .leading, spacing: 8) {
