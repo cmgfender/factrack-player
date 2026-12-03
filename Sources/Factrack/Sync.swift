@@ -73,6 +73,8 @@ extension Factrack {
     static let windowMs = 15 * 60_000  // look for an anchor line this far either side of where it's expected
     static let joinGapMs = 1500    // two back-to-back cues this close may be one line split in two
     static let wrongLineMs = 10_000  // a match this far off from both (agreeing) neighbours found the wrong copy
+    static let wrongRatio = 4  // ... or this many times further off than the neighbours are from each other
+    static let nearMinWords = 2  // a one-word near line ("No!") is said all through a film: never tried
     /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
     static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
 
@@ -108,7 +110,7 @@ extension Factrack {
         if let a = note.anchor {
             out.append((a.text, a.cueStartMs ?? note.startMs))
             for x in a.near ?? [] {
-                if let ms = x.cueStartMs { out.append((x.text, ms)) }
+                if let ms = x.cueStartMs, normalize(x.text).count >= nearMinWords { out.append((x.text, ms)) }
             }
         }
         return out.filter { !$0.0.isEmpty }
@@ -132,13 +134,16 @@ extension Factrack {
         let groups = candidates(cues)
         var found: [Int: (ref: Int, at: Int)] = [:]
         var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
+        var byNear = Set<Int>()  // notes matched by one of their near lines rather than their anchor
         for (i, n) in notes.enumerated() {
             var kinds: [Found] = []
-            for (text, refMs) in anchors(n) {
+            let hasAnchor = !(n.anchor?.text.isEmpty ?? true)
+            for (j, (text, refMs)) in anchors(n).enumerated() {
                 let kind = match(text, expected: refMs, groups: groups)
                 kinds.append(kind)
                 if case .one(let at) = kind {
                     found[i] = (refMs, at)
+                    if j > 0 || !hasAnchor { byNear.insert(i) }
                     break
                 }
             }
@@ -165,15 +170,24 @@ extension Factrack {
 
         var offsets: [Int: Int] = [:]
         for (i, f) in found { offsets[i] = f.at - scaled(f.ref, speed) }
-        // A match that disagrees with both neighbours, while they agree with each other, found the wrong copy of a
-        // repeated line: drop it, and the note borrows its neighbours' shift instead.
+        // A match far from both neighbours, while they (nearly) agree with each other, found the wrong copy of a
+        // line: drop it, and the note borrows its neighbours' shift instead. Releases drift, so the neighbours may be
+        // a couple of seconds apart: the match is wrong when it is further from both than wrongLineMs and than
+        // wrongRatio times their gap. The first and last matches are checked against the two next to them when a
+        // near line found them; an anchor found there is kept (the copy may add or cut a scene right after it).
         let order = offsets.keys.sorted()
-        var wrong = Set<Int>()
+        var triples: [(Int, Int, Int)] = []
         if order.count >= 3 {
-            for k in 1..<(order.count - 1) {
-                let p = offsets[order[k - 1]]!, m = offsets[order[k]]!, q = offsets[order[k + 1]]!
-                if abs(p - q) <= agreeMs && abs(m - p) > wrongLineMs && abs(m - q) > wrongLineMs { wrong.insert(order[k]) }
-            }
+            for k in 1..<(order.count - 1) { triples.append((order[k - 1], order[k], order[k + 1])) }
+            let n = order.count
+            if byNear.contains(order[0]) { triples.append((order[1], order[0], order[2])) }
+            if byNear.contains(order[n - 1]) { triples.append((order[n - 3], order[n - 1], order[n - 2])) }
+        }
+        var wrong = Set<Int>()
+        for (pi, mi, qi) in triples {
+            let p = offsets[pi]!, m = offsets[mi]!, q = offsets[qi]!
+            let limit = max(wrongLineMs, wrongRatio * abs(p - q))
+            if abs(m - p) > limit && abs(m - q) > limit { wrong.insert(mi) }
         }
         for i in wrong { offsets[i] = nil }
         let matched = offsets.keys.sorted()
