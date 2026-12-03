@@ -60,12 +60,14 @@ public enum TriviaLoader {
 
     /// Server first when there is one (it knows the exact file), then the community repository, then the sample.
     public static func load(item: PlexItem, plex: PlexServer, app: TriviaSettings) async throws -> Trivia {
-        // Which title is this? Movies by their own IMDb id, episodes by the show's id + season/episode.
-        var imdb = item.imdb
+        // Which title is this? Movies by their own id, episodes by the show's id + season/episode (SPEC 2: the IMDb
+        // id, else tmdb-{id}, else for a show tvdb-{id}).
+        var imdb = item.titleKey
         var season: Int?, episode: Int?
         if item.type == "episode" {
             season = item.parentIndex; episode = item.index
-            if let show = item.grandparentRatingKey { imdb = try? await plex.metadata(show)?.imdb }
+            imdb = nil
+            if let show = item.grandparentRatingKey { imdb = try? await plex.metadata(show)?.titleKey }
         }
         let serverURL = URL(string: app.factrackServer.trimmingCharacters(in: .whitespaces))
         let hasServer = !(app.factrackServer.trimmingCharacters(in: .whitespaces).isEmpty) && serverURL != nil
@@ -92,7 +94,8 @@ public enum TriviaLoader {
             trivia = Trivia(session: FactrackSession(reference: track, bundle: sample), isSample: true)
         }
         guard let trivia else {
-            if imdb == nil { throw NoTrivia(reason: "Plex has no IMDb id for this item, so its notes can't be found.") }
+            if imdb == nil { throw NoTrivia(reason: "Plex has no IMDb, TMDB or TVDB id for this item, so its notes can't be found. "
+                                    + "Fix the match in Plex (Fix Match), then try again.") }
             throw NoTrivia(reason: problem ?? "Nobody has written notes for this title yet (\(imdb!)).")
         }
         // A sidecar subtitle file Plex hands out whole fits the notes right away.

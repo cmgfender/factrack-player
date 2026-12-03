@@ -21,7 +21,7 @@ let package = Package(
         .executableTarget(name: "FactrackProbe", dependencies: ["Factrack", "FactrackPlex"]),
         .testTarget(
             name: "FactrackTests",
-            dependencies: ["Factrack"],
+            dependencies: ["Factrack", "FactrackPlex"],
             resources: [.copy("vectors")]
         ),
     ]
