@@ -315,6 +315,18 @@ public struct SyncStats: Codable, Equatable, Sendable {
     public init(notes: Int, anchored: Int, hidden: [String], speed: Double) {
         self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed
     }
+
+    enum CodingKeys: String, CodingKey { case notes, anchored, hidden, speed }
+
+    /// Tolerant: a server that couldn't read the file's subtitles may leave fields out (factrack-server before 0.3.2
+    /// sent no `notes` count then). Missing stats must never cost a player the notes themselves.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        notes = try c.decodeIfPresent(Int.self, forKey: .notes) ?? 0
+        anchored = try c.decodeIfPresent(Int.self, forKey: .anchored) ?? 0
+        hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+    }
 }
 
 // MARK: - Reading tolerantly
