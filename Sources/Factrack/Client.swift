@@ -12,7 +12,7 @@ public struct FactrackClient: Sendable {
         self.session = session
     }
 
-    /// `movies/tt0111161`, or `tv/tt0903747/s01e02`.
+    /// `movies/tt0111161`, or `tv/tt0903747/s01e02`. The id may also be `tmdb-{id}`, or for a show `tvdb-{id}` (SPEC 2).
     public static func titlePath(imdb: String, season: Int? = nil, episode: Int? = nil) -> String {
         if let season, let episode {
             return "tv/\(imdb)/s" + String(format: "%02d", season) + "e" + String(format: "%02d", episode)

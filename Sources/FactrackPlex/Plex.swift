@@ -196,7 +196,23 @@ public struct PlexItem: Decodable, Identifiable, Hashable {
     public var id: String { ratingKey }
 
     public var imdb: String? {
-        guids?.lazy.compactMap { g in g.id.hasPrefix("imdb://") ? String(g.id.dropFirst(7)) : nil }.first
+        guid("imdb://").flatMap { $0.range(of: #"^tt[0-9]{1,12}$"#, options: .regularExpression) != nil ? $0 : nil }
+    }
+
+    /// The title's Factrack key (SPEC 2): its IMDb id, else `tmdb-{id}`, else for a show `tvdb-{id}`. Plex often
+    /// matches shows (and some films) without an IMDb id; their notes live under these keys.
+    public var titleKey: String? {
+        if let imdb { return imdb }
+        func digits(_ prefix: String) -> String? {
+            guid(prefix).flatMap { $0.range(of: #"^[0-9]{1,12}$"#, options: .regularExpression) != nil ? $0 : nil }
+        }
+        if let tmdb = digits("tmdb://") ?? digits("themoviedb://") { return "tmdb-\(tmdb)" }
+        if type == "show", let tvdb = digits("tvdb://") { return "tvdb-\(tvdb)" }
+        return nil
+    }
+
+    private func guid(_ prefix: String) -> String? {
+        guids?.lazy.compactMap { g in g.id.hasPrefix(prefix) ? String(g.id.dropFirst(prefix.count)) : nil }.first
     }
 
     public var subtitle: String {
