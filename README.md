@@ -102,6 +102,10 @@ Lower-level pieces, when you want them: `FactrackClient().track(...)` / `.bundle
 `Factrack.compile(bundle, set:level:lang:)`, `Factrack.sync(track, cues:)`, `Factrack.parseSubtitles(text)`,
 `Factrack.toSRT(track)` and `Factrack.toCombinedSRT(track, dialogue:)`.
 
+AI-written notes that no person has checked must say so (SPEC 5). `Factrack.unchecked(note)` tells you which ones;
+show `Factrack.uncheckedLabel` ("AI, not checked") on them and `Factrack.uncheckedWarning` next to their proof,
+translated for your viewers. The subtitle writers add the label for you (pass `uncheckedLabel:` to translate it).
+
 The library follows the [Factrack spec](https://github.com/cmgfender/factrack/blob/main/SPEC.md) and passes its shared
 conformance files for fitting (sync, live sessions, HLS timestamp maps) and most of the picking and rendering ones
 (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`; the few not ported yet are listed in

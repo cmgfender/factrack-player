@@ -275,11 +275,22 @@ extension Factrack {
         return spans
     }
 
-    static func notePages(_ track: Track, prefix: String) -> [(Int, Int, [String])] {
+    /// SPEC 5: the label an AI-written note that no person has checked carries, in English. Apps translate it.
+    public static let uncheckedLabel = "AI, not checked"
+    /// SPEC 5: the warning to show next to such a note's proof, in English. Apps translate it.
+    public static let uncheckedWarning = "Written by AI and not yet checked by a person, so it may not be accurate. Check its proof."
+
+    /// SPEC 5: written by AI (any origin but "human"; a missing origin counts as AI) and not reviewed.
+    public static func unchecked(_ note: Note) -> Bool { note.origin != "human" && !note.reviewed }
+
+    static func notePages(_ track: Track, prefix: String, label: String = uncheckedLabel) -> [(Int, Int, [String])] {
         var out: [(Int, Int, [String])] = []
         for note in track.notes.sorted(by: byStartThenID) {
             let body = plain(clean(note.text))
-            let text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
+            var text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
+            if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle
+                text = clean(text + " (" + plain(clean(label)) + ")")
+            }
             let pl = pages(text)
             for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: note.durationMs, pages: pl), pl) {
                 out.append((s, e, page))
@@ -288,9 +299,11 @@ extension Factrack {
         return out
     }
 
-    /// The track as an .srt file, exactly per the spec.
-    public static func toSRT(_ track: Track, prefix: String = defaultPrefix, positionTop: Bool = false) -> String {
-        notePages(track, prefix: prefix).enumerated().map { i, p in
+    /// The track as an .srt file, exactly per the spec. `uncheckedLabel`: the label in the track's language
+    /// ("" leaves it out, for an app that shows the warning some other way).
+    public static func toSRT(_ track: Track, prefix: String = defaultPrefix, positionTop: Bool = false,
+                             uncheckedLabel: String = Factrack.uncheckedLabel) -> String {
+        notePages(track, prefix: prefix, label: uncheckedLabel).enumerated().map { i, p in
             var body = p.2.joined(separator: "\n")
             if positionTop { body = "{\\an8}" + body }
             return "\(i + 1)\n\(fmt(p.0)) --> \(fmt(p.1))\n\(body)\n"
@@ -299,9 +312,9 @@ extension Factrack {
 
     /// One track with the copy's dialogue and the trivia together, never overlapping.
     public static func toCombinedSRT(_ track: Track, dialogue: [Cue], prefix: String = defaultPrefix,
-                                     italic: Bool = true) -> String {
+                                     italic: Bool = true, uncheckedLabel: String = Factrack.uncheckedLabel) -> String {
         typealias Event = (s: Int, e: Int, trivia: Bool, lines: [String])
-        var events: [Event] = notePages(track, prefix: prefix).map { ($0.0, $0.1, true, $0.2) }
+        var events: [Event] = notePages(track, prefix: prefix, label: uncheckedLabel).map { ($0.0, $0.1, true, $0.2) }
         events += dialogue.filter { $0.endMs > $0.startMs }.map { ($0.startMs, $0.endMs, false, $0.lines) }
         let cuts = Array(Set(events.flatMap { [$0.s, $0.e] })).sorted()
         var slices: [(Int, Int, String)] = []

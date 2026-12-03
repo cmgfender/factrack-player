@@ -144,7 +144,8 @@ final class ConformanceTests: XCTestCase {
 
     func testDecodedFilesRoundTrip() throws {
         // Every field in the vectors survives decode + encode, so nothing is silently dropped.
-        for f in try files("render", "json") {
+        // An "-untrusted" vector holds values a Reader normalizes (a missing origin, a "true" string), so it can't.
+        for f in try files("render", "json") where !f.lastPathComponent.contains("-untrusted") {
             let data = try Data(contentsOf: f)
             assertSameJSON(try plain(JSONDecoder().decode(Track.self, from: data)), try plain(data), f.lastPathComponent)
         }
