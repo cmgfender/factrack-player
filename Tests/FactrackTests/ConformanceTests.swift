@@ -7,8 +7,8 @@ import XCTest
 ///
 /// This port conforms as a Fitter (sync/, session/, parse-timestamp-map.json) and as a Reader and Renderer for every
 /// compile/ and render/ .srt vector, including tolerant reading, untrusted markup and wide scripts. Not ported yet:
-/// category and spoiler options (compile-options.json), WebVTT output (render/*.vtt), the combined track's vectors,
-/// merging and contribute links.
+/// WebVTT output (render/*.vtt), the combined track's vectors
+/// and contribute links.
 final class ConformanceTests: XCTestCase {
     static let vectors = Bundle.module.url(forResource: "vectors", withExtension: nil)!
     static let notPortedYet: Set<String> = []
@@ -70,6 +70,44 @@ final class ConformanceTests: XCTestCase {
                                "\(f.lastPathComponent) \(key)")
             }
         }
+    }
+
+    /// SPEC 7, every case of merge.json.
+    func testMerge() throws {
+        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.vectors.appendingPathComponent("merge.json"))) as! [String: [[String: Any]]]
+        func bundle(_ v: Any?) throws -> TitleBundle? {
+            guard let v, !(v is NSNull) else { return nil }
+            return try JSONDecoder().decode(TitleBundle.self, from: JSONSerialization.data(withJSONObject: v))
+        }
+        for (kind, cases) in raw {
+            XCTAssertFalse(cases.isEmpty)
+            for c in cases {
+                let cues = (c["srt"] as? String).map { Factrack.parseSRT($0) } ?? []
+                let got = kind == "merge_all"
+                    ? Factrack.mergeAll(try (c["bundles"] as! [Any]).map { try bundle($0) }, cues: cues)
+                    : Factrack.mergeBundles(try bundle(c["own"]), try bundle(c["community"]), cues: cues)
+                // Compared as a reader sees them: notes and master entries nobody can use are gone from both.
+                assertSameJSON(try plain(XCTUnwrap(got)), try plain(XCTUnwrap(try bundle(c["expected"]))), "\(kind): \(c["name"]!)")
+            }
+        }
+        XCTAssertNil(Factrack.mergeAll([nil, nil]))
+    }
+
+    func testSameFact() {
+        XCTAssertTrue(Factrack.sameFact("Short one.", "short ONE"))
+        XCTAssertTrue(Factrack.sameFact("Hans Zimmer wrote the score, his hundredth.", "The score by Hans Zimmer was number one hundred.", near: true))
+        XCTAssertFalse(Factrack.sameFact("Hans Zimmer wrote the score.", "Ken Watanabe earned an Oscar nomination."))
+        // A third of the telling words is enough only close by.
+        let a = "Mount Taranaki stands in for Mount Fuji throughout Samurai battles", b = "Taranaki region mount locals played extras during Samurai filming weeks"
+        XCTAssertTrue(Factrack.sameFact(a, b, near: true))
+        XCTAssertFalse(Factrack.sameFact(a, b, near: false))
+    }
+
+    func testFromIsKept() throws {
+        let j = #"{"id":"a","start_ms":1,"duration_ms":5,"text":"T","from":"community"}"#
+        let n = try JSONDecoder().decode(Note.self, from: Data(j.utf8))
+        XCTAssertEqual(n.from, "community")
+        XCTAssertEqual(try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(n)).from, "community")
     }
 
     func testCompileOptions() throws {

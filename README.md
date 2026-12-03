@@ -25,8 +25,10 @@ Where notes come from, in order:
 3. **A sample built into the app** (The Shawshank Redemption, `tt0111161`) so it can be tried before the community
    files are published.
 
-There's also a **demo** (Settings, or the sign-in screen) that plays Apple's public test stream with demo notes, so the
-overlay can be tried without a Plex server.
+There's also a **demo** (Settings, or the sign-in screen) that plays a 75-second scene from Night of the Living Dead
+(1968, public domain) with five AI-written notes, so the overlay can be tried without a Plex server. The clip ships in
+the package (`Sources/FactrackPlex/Resources/demo.mp4`), cut from the 1080p copy on archive.org
+(`Night.Of.The.Living.Dead_1080p`).
 
 ## Try it on your Mac in one command (no Xcode needed)
 
@@ -47,7 +49,7 @@ You need Xcode 16 or newer and Homebrew.
 
 ```bash
 gh repo clone cmgfender/factrack-player && cd factrack-player
-scripts/run-on-mac.sh --demo   # the overlay on a test video, no Plex needed
+scripts/run-on-mac.sh --demo   # the overlay on the demo clip, no Plex needed
 scripts/run-on-mac.sh          # the real app: sign in with Plex, browse, play
 ```
 

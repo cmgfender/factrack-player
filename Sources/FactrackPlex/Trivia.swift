@@ -123,6 +123,7 @@ public enum Samples {
 
     public static var demo: Trivia { Trivia(session: FactrackSession(reference: demoTrack), isDemo: true) }
 
-    /// Apple's public HLS test stream, used by the demo so the overlay can be tried without Plex.
-    public static let demoVideo = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8")!
+    /// The opening of Night of the Living Dead (1968, public domain), shipped inside the package so the demo
+    /// plays without Plex or a network.
+    public static var demoVideo: URL { Bundle.module.url(forResource: "demo", withExtension: "mp4")! }
 }
