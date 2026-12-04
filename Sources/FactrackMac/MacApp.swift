@@ -76,14 +76,14 @@ final class MacModel {
         server = defaults.data(forKey: "plexServer").flatMap { try? JSONDecoder().decode(PlexServer.self, from: $0) }
         jellyfin = defaults.data(forKey: "jellyfinServer").flatMap { try? JSONDecoder().decode(JellyfinServer.self, from: $0) }
         filesServer = defaults.string(forKey: "filesServer") ?? ""
-        // Before this choice existed, the app only knew Plex.
-        mediaKind = MediaKind(rawValue: defaults.string(forKey: "mediaKind") ?? "") ?? (server != nil ? .plex : nil)
         factrackServer = defaults.string(forKey: "factrackServer") ?? ""
         trackBase = defaults.string(forKey: "trackBase") ?? FactrackClient.dist.absoluteString
         level = Factrack.Level(rawValue: defaults.string(forKey: "level") ?? "") ?? .medium
         noteSet = Factrack.NoteSet(rawValue: defaults.string(forKey: "noteSet") ?? "") ?? .all
         language = defaults.string(forKey: "language") ?? "en"
         source = FactrackSource.Mode(rawValue: defaults.string(forKey: "source") ?? "") ?? .both
+        // Before this choice existed, the app only knew Plex.
+        mediaKind = MediaKind(rawValue: defaults.string(forKey: "mediaKind") ?? "") ?? (server != nil ? .plex : nil)
     }
 
     var triviaSettings: TriviaSettings {
