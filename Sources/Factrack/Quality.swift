@@ -120,7 +120,9 @@ public struct Quality: Codable, Hashable, Sendable {
             switch need {
             case "notes": return "No notes in this language yet."
             case "coverage":
-                var s = "Checked facts in \(pct(have)) of its \(mins(windowMs))-minute stretches"
+                // A file without the stretch length still reads as a sentence, never "0-minute stretches".
+                let stretches = (windowMs ?? 0) > 0 ? "of its \(mins(windowMs))-minute stretches" : "of the title"
+                var s = "Checked facts in \(pct(have)) \(stretches)"
                     + (noSpoilers ? " (spoilers aside)" : "") + "; needs \(pct(want))."
                 if let gap, gap.count == 2 {
                     s += " The longest stretch without one is \(Quality.clock(gap[0])) to \(Quality.clock(gap[1]))."
@@ -131,7 +133,8 @@ public struct Quality: Codable, Hashable, Sendable {
             case "master-coverage": return "The ranked notes cover \(pct(have)) of 5-minute stretches; needs \(pct(want))."
             case "gap":
                 return "No fact from \(Quality.clock(fromMs ?? 0)) to \(Quality.clock(toMs ?? 0))"
-                    + (noSpoilers ? " with spoilers hidden" : "") + "; at most \(mins(longestMs)) minutes."
+                    + (noSpoilers ? " with spoilers hidden" : "")
+                    + ((longestMs ?? 0) > 0 ? "; at most \(mins(longestMs)) minutes." : ".")
             case "proof":
                 return "\(notes.count) ranked notes need stronger proof (a permanent link, the original source, "
                     + "every number in the quote)."
