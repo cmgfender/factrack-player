@@ -24,7 +24,9 @@ shot() {  # name, seconds to wait, launch args...
   xcrun simctl io "$DEVICE" screenshot "$OUT/$name.png"
 }
 
-shot 01-sign-in 12
+shot 01-where-is-your-media 10
+shot 01b-plex-sign-in 12 -choose-plex
+shot 01c-jellyfin-sign-in 8 -choose-jellyfin
 shot 02-notes 8 -demo-notes
 shot 03-proof 8 -demo-notes -demo-proof
 xcrun simctl terminate "$DEVICE" "$BUNDLE" 2>/dev/null || true

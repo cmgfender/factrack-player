@@ -33,9 +33,20 @@ public struct WhatsPlaying: Sendable {
     public var episode: Int?
     /// The Plex item's ratingKey, when the player plays from Plex (lets a Factrack server fit to that exact file).
     public var plexRatingKey: String?
+    /// Where the file comes from, for a Factrack server that has the same library (SPEC 10): "plex", "jellyfin",
+    /// "emby" or "files". With `libraryItem`, the server fits notes to that exact file.
+    public var library: String?
+    /// The library's own id for the item: Plex's ratingKey, Jellyfin's or Emby's item id, or a media folder file's id.
+    public var libraryItem: String?
 
     public init(imdb: String? = nil, season: Int? = nil, episode: Int? = nil, plexRatingKey: String? = nil) {
         self.imdb = imdb; self.season = season; self.episode = episode; self.plexRatingKey = plexRatingKey
+    }
+
+    public init(imdb: String? = nil, season: Int? = nil, episode: Int? = nil, library: String, item: String) {
+        self.imdb = imdb; self.season = season; self.episode = episode
+        self.library = library; self.libraryItem = item
+        if library == "plex" { plexRatingKey = item }
     }
 }
 
@@ -102,9 +113,19 @@ public final class FactrackSession: @unchecked Sendable {
             // server; .both asks it for both.
             let serverSource: FactrackSource.Mode = source.mode
             do {
-                if let key = what.plexRatingKey,
-                   let r = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
-                                                  lang: lang, categories: categories, spoilers: spoilers) {
+                // Plex keeps its own route, which every server version has; the others use the media route.
+                let exact: FactrackServer.PlexNotes?
+                if let key = what.plexRatingKey {
+                    exact = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
+                                                   lang: lang, categories: categories, spoilers: spoilers)
+                } else if let library = what.library, let item = what.libraryItem {
+                    exact = try await server.notes(library: library, item: item, source: serverSource, set: set,
+                                                   level: level, lang: lang, categories: categories,
+                                                   spoilers: spoilers)
+                } else {
+                    exact = nil
+                }
+                if let r = exact {
                     // Fitted to the exact Plex file when the server could read its subtitles.
                     return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false)
                 }

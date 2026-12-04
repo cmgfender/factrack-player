@@ -140,9 +140,9 @@ public struct PlexDirectory: Decodable, Identifiable, Hashable {
     public var id: String { key }
 }
 
-public struct PlexItem: Decodable, Identifiable, Hashable {
-    public struct Guid: Decodable, Hashable { let id: String }
-    public struct Stream: Decodable, Hashable {
+public struct PlexItem: Codable, Identifiable, Hashable, Sendable {
+    public struct Guid: Codable, Hashable, Sendable { let id: String }
+    public struct Stream: Codable, Hashable, Sendable {
         public let id: Int?
         public let streamType: Int?
         public let codec: String?
@@ -158,14 +158,14 @@ public struct PlexItem: Decodable, Identifiable, Hashable {
             streamType == 3 && !(forced ?? false) && !["zxx", "mis"].contains((languageCode ?? "").lowercased())
         }
     }
-    public struct Part: Decodable, Hashable {
+    public struct Part: Codable, Hashable, Sendable {
         public let id: Int?
         public let key: String?
         public let container: String?
         public let streams: [Stream]?
         enum CodingKeys: String, CodingKey { case id, key, container, streams = "Stream" }
     }
-    public struct Media: Decodable, Hashable {
+    public struct Media: Codable, Hashable, Sendable {
         public let container: String?
         public let videoCodec: String?
         public let parts: [Part]?
@@ -223,7 +223,7 @@ public struct PlexItem: Decodable, Identifiable, Hashable {
     }
 }
 
-public struct PlexServer: Codable, Hashable {
+public struct PlexServer: Codable, Hashable, Sendable {
     public let name: String
     public let uri: String
     public let token: String
@@ -270,19 +270,8 @@ public struct PlexServer: Codable, Hashable {
         return c.url
     }
 
-    /// How to play an item, and how to get its dialogue subtitles for fitting notes.
-    public struct Playback: Sendable {
-        /// Hand this to AVPlayer.
-        public var url: URL
-        /// The stream's subtitle playlist, when it carries the file's text subtitles (read it with `HLSSubtitleFeed`).
-        public var subtitlePlaylist: URL?
-        /// Call when playback ends: tells Plex to stop making the stream.
-        public var finish: @Sendable () async -> Void
-        /// The stream's video playlist, read from the same master as the subtitles (nil for direct play).
-        public var videoPlaylist: URL?
-
-        public var subtitlesInStream: Bool { subtitlePlaylist != nil }
-    }
+    /// How to play an item (the same for every kind of library).
+    public typealias Playback = MediaPlayback
 
     static let textSubtitleCodecs: Set<String> = ["srt", "subrip", "ass", "ssa", "mov_text", "webvtt", "vtt", "tx3g"]
 

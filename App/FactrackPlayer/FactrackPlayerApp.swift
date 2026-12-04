@@ -22,12 +22,10 @@ struct RootView: View {
             DemoPlayerScreen()
         } else if args.contains("-demo-notes") {
             NavigationStack { DemoNotesView() }
-        } else if app.accountToken == nil {
-            SignInView()
-        } else if app.server == nil {
-            ServerPickerView()
-        } else {
+        } else if app.library != nil {
             HomeView()
+        } else {
+            MediaSetupView()
         }
     }
 }
