@@ -140,3 +140,11 @@ CI (GitHub Actions, macOS) runs the library tests, builds the app for the tvOS S
 ## License
 
 MIT, like the [Factrack](https://github.com/cmgfender/factrack) libraries and [factrack-server](https://github.com/cmgfender/factrack-server). See [LICENSE](LICENSE).
+
+Community notes shown by the sample are CC BY-SA 4.0 by Factrack contributors
+([license](https://creativecommons.org/licenses/by-sa/4.0/)); an app built on this library must credit them the same
+way (SPEC 13). The demo clip is from Night of the Living Dead (1968), which is in the public domain in the United
+States.
+
+Factrack is an independent project, not affiliated with or endorsed by Plex Inc. or Apple. Their names are used only
+to say what Factrack works with.
