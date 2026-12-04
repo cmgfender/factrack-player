@@ -46,6 +46,14 @@ public struct Line: Codable, Equatable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case text, cueStartMs = "cue_start_ms"
     }
+
+    /// Read tolerantly (SPEC 11.1): without words it isn't a line (lists of lines skip it); a time that isn't a
+    /// whole number from 0 up counts as missing.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        cueStartMs = c.wholeNumber(.cueStartMs).flatMap { $0 >= 0 ? $0 : nil }
+    }
 }
 
 /// The line spoken when a note appears, plus nearby lines for releases that word it differently.
@@ -60,6 +68,17 @@ public struct Anchor: Codable, Equatable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case text, cueStartMs = "cue_start_ms", near
+    }
+
+    /// Read tolerantly (SPEC 11.1), as the other libraries do: one bad nearby line, or a time of the wrong type,
+    /// used to lose the whole anchor, so the note was placed by speed alone here and by its line everywhere else.
+    /// Words that aren't text read as none (the nearby lines still count); a bad time counts as missing; nearby
+    /// lines that can't be read are skipped.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+        cueStartMs = c.wholeNumber(.cueStartMs).flatMap { $0 >= 0 ? $0 : nil }
+        near = c.contains(.near) ? c.lossy(Line.self, .near) : nil
     }
 }
 
