@@ -113,6 +113,12 @@ Lower-level pieces, when you want them: `FactrackClient().track(...)` / `.bundle
 `Factrack.compile(bundle, set:level:lang:)`, `Factrack.sync(track, cues:)`, `Factrack.parseSubtitles(text)`,
 `Factrack.toSRT(track)` and `Factrack.toCombinedSRT(track, dialogue:)`.
 
+**Quality tiers** (SPEC 3.8): a repository grades each title Bronze, Silver, Gold or Platinum per language.
+`FactrackClient().quality(imdb:season:episode:)` reads them (`["en": Quality]`, empty when it isn't graded) and a
+server's `quality(imdb:season:episode:)` gives each repository it reads. `Tier.name` and `.meaning`, and each
+`Quality.Need.explanation`, are worded as on the server's pages. Show a medal only beside a repository's own notes,
+never on merged or the viewer's own notes, and for a show only per episode.
+
 AI-written notes that no person has checked must say so (SPEC 5). `Factrack.unchecked(note)` tells you which ones;
 show `Factrack.uncheckedLabel` ("AI, not checked") on them and `Factrack.uncheckedWarning` next to their proof,
 translated for your viewers. The subtitle writers add the label for you (pass `uncheckedLabel:` to translate it).
