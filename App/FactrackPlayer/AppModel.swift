@@ -14,7 +14,7 @@ final class AppModel {
         didSet { defaults.set(server.flatMap { try? JSONEncoder().encode($0) }, forKey: "plexServer") }
     }
 
-    /// Optional self-hosted Factrack server (e.g. http://unraid.local:8765). When set, it's asked first.
+    /// Optional self-hosted Factrack server (e.g. http://unraid.local:8642). When set, it's asked first.
     var factrackServer: String { didSet { defaults.set(factrackServer, forKey: "factrackServer") } }
     /// Where community tracks are downloaded from.
     var trackBase: String { didSet { defaults.set(trackBase, forKey: "trackBase") } }

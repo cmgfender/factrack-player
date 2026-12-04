@@ -20,7 +20,7 @@ struct SettingsView: View {
                 TextField("Language (e.g. en)", text: $app.language)
             }
             Section {
-                TextField("http://your-server:8765", text: $app.factrackServer)
+                TextField("http://your-server:8642", text: $app.factrackServer)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

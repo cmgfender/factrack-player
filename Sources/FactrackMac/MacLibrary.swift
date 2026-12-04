@@ -359,7 +359,7 @@ struct MacSettings: View {
                 Text("All").tag(Factrack.NoteSet.all)
             }
             TextField("Language", text: $model.language)
-            TextField("Your Factrack server (optional)", text: $model.factrackServer, prompt: Text("http://your-server:8765"))
+            TextField("Your Factrack server (optional)", text: $model.factrackServer, prompt: Text("http://your-server:8642"))
             TextField("Community tracks URL", text: $model.trackBase)
             Button("Sign out of Plex") { model.signOut() }
         }
