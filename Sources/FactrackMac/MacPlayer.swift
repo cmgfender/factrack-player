@@ -1,7 +1,7 @@
 import AVKit
 import SwiftUI
 import Factrack
-import FactrackPlex
+import FactrackMedia
 
 /// A player window: the video with the trivia note popping up top-right. Click the note for its proof.
 struct MacPlayerWindow: View {

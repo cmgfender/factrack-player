@@ -41,13 +41,22 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
                 Button("Reset to the community repository") { app.trackBase = FactrackClient.dist.absoluteString }
             }
-            Section("Plex") {
-                LabeledContent("Server", value: app.server?.name ?? "None")
-                Button("Change server") { app.server = nil }
-                Button("Sign out", role: .destructive) { app.signOut() }
+            Section {
+                LabeledContent("Where your media is") {
+                    HStack(spacing: 16) {
+                        Text(app.library.map { "\($0.kind.name) · \($0.name)" } ?? "Not set up")
+                        if let kind = app.mediaKind { MediaBadge(kind: kind) }
+                    }
+                }
+                if app.mediaKind == .plex { Button("Change Plex server") { app.server = nil } }
+                Button("Change where your media is", role: .destructive) { app.signOut() }
+            } header: {
+                Text("Media")
+            } footer: {
+                Text("Factrack uses one place at a time. Changing it signs out of this one.")
             }
             Section {
-                Button("Play the demo (no Plex needed)") { showDemo = true }
+                Button("Play the demo (no media server needed)") { showDemo = true }
             }
         }
         .navigationTitle("Settings")

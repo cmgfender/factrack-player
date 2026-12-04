@@ -215,4 +215,33 @@ final class ConformanceTests: XCTestCase {
         XCTAssertEqual(Factrack.floorDiv(-3, 2), -2)
         XCTAssertEqual(Factrack.floorDiv(3, 2), 1)
     }
+
+    // SPEC Appendix D: finding the title of a video file, and its hash.
+    func testIdentify() throws {
+        let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.vectors.appendingPathComponent("identify.json"))) as! [[String: Any]]
+        XCTAssertGreaterThan(cases.count, 20)
+        for c in cases {
+            let path = c["path"] as! String
+            let got = Factrack.identify(path: path, nfo: c["nfo"] as? String, showNfo: c["show_nfo"] as? String)
+            let want = try plain(JSONSerialization.data(withJSONObject: c["expected"]!))
+            assertSameJSON(try plain(got), want, path)
+        }
+    }
+
+    func testHash() throws {
+        let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.vectors.appendingPathComponent("hash.json"))) as! [[String: Any]]
+        for c in cases {
+            let size = c["size"] as! Int
+            let data = Data((0..<size).map { UInt8(($0 * 31 + 7) & 255) })
+            let n = min(Factrack.hashChunk, size)
+            XCTAssertEqual(Factrack.hashParts(size: Int64(size), head: data.prefix(n), tail: data.suffix(n)),
+                           c["expected"] as! String, "size \(size)")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("factrack-hash-\(size).bin")
+            try data.write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let (h, s) = try Factrack.fileHash(url)
+            XCTAssertEqual(h, c["expected"] as! String)
+            XCTAssertEqual(s, Int64(size))
+        }
+    }
 }

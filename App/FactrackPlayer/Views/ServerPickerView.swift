@@ -33,7 +33,7 @@ struct ServerPickerView: View {
                     Text(error).foregroundStyle(.red)
                 }
                 Section {
-                    Button("Sign out", role: .destructive) { app.signOut() }
+                    Button("Sign out of Plex", role: .destructive) { app.accountToken = nil }
                 }
             }
             .navigationTitle("Choose a server")
@@ -58,7 +58,10 @@ struct ServerPickerView: View {
         connecting = s.id
         defer { connecting = nil }
         do {
-            app.server = try await PlexTV.connect(s, clientID: app.clientID, accountToken: token)
+            let server = try await PlexTV.connect(s, clientID: app.clientID, accountToken: token)
+            app.use(.plex)
+            app.accountToken = token
+            app.server = server
         } catch {
             self.error = error.localizedDescription
         }

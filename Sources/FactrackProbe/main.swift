@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import Factrack
-import FactrackPlex
+import FactrackMedia
 
 // A headless check of playback + fitting against a real Plex server, for developers:
 //

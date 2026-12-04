@@ -1,13 +1,13 @@
 import SwiftUI
 import Factrack
-import FactrackPlex
+import FactrackMedia
 
-typealias Playback = PlexServer.Playback
+typealias Playback = MediaPlayback
 
 struct DetailView: View {
     @Environment(AppModel.self) private var app
-    let item: PlexItem
-    @State private var full: PlexItem?
+    let item: MediaItem
+    @State private var full: MediaItem?
     @State private var trivia: Trivia?
     @State private var triviaError: String?
     @State private var loadingTrivia = true
@@ -20,7 +20,8 @@ struct DetailView: View {
         let shown = full ?? item
         ScrollView {
             HStack(alignment: .top, spacing: 60) {
-                Poster(url: app.server?.imageURL(shown.thumb, width: 400, height: 600), width: 400)
+                Poster(url: app.library?.imageURL(shown, art: false, width: 400, height: 600), width: 400,
+                       title: shown.title)
                 VStack(alignment: .leading, spacing: 24) {
                     Text(shown.title).font(.largeTitle.bold())
                     Text(shown.subtitle).foregroundStyle(.secondary)
@@ -75,12 +76,12 @@ struct DetailView: View {
     }
 
     private func load() async {
-        guard let server = app.server else { return }
-        full = (try? await server.metadata(item.ratingKey)) ?? item
+        guard let library = app.library else { return }
+        full = (try? await library.item(id: item.id)) ?? item
         loadingTrivia = true
         defer { loadingTrivia = false }
         do {
-            trivia = try await TriviaLoader.load(item: full ?? item, plex: server, app: app.triviaSettings)
+            trivia = try await TriviaLoader.load(item: full ?? item, library: library, app: app.triviaSettings)
             triviaError = nil
         } catch {
             trivia = nil
@@ -89,14 +90,14 @@ struct DetailView: View {
     }
 
     private func startPlaying() async {
-        guard let server = app.server, let full else { return }
+        guard let library = app.library, let full else { return }
         do {
             let needsSubs = trivia.map { !$0.session.isFitted } ?? false
-            playback = try await server.playback(for: full, subtitlesFor: needsSubs ? app.language : nil)
+            playback = try await library.playback(for: full, subtitlesFor: needsSubs ? app.language : nil)
             playError = nil
             playing = true
         } catch {
-            playError = "Plex couldn't start this video: \(error.localizedDescription)"
+            playError = "\(library.kind.name) couldn't start this video: \(error.localizedDescription)"
         }
     }
 

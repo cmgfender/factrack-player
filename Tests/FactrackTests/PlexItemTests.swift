@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import FactrackPlex
+@testable import FactrackMedia
 
 /// SPEC 2: a title is found by its IMDb id, else tmdb-{id}, else (a show) tvdb-{id}. Plex often matches shows
 /// without an IMDb id, and their notes live under those keys.

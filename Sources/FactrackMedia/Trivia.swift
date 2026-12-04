@@ -20,7 +20,7 @@ public struct TriviaSettings: Sendable {
     public init() {}
 }
 
-/// The trivia for one Plex item: a Factrack session plus where it came from.
+/// The trivia for one item: a Factrack session plus where it came from.
 public struct Trivia: Sendable {
     public var session: FactrackSession
     /// The notes are the sample built into the app (the community files weren't reachable).
@@ -60,21 +60,23 @@ public enum TriviaLoader {
 
     /// Server first when there is one (it knows the exact file), then the community repository, then the sample.
     public static func load(item: PlexItem, plex: PlexServer, app: TriviaSettings) async throws -> Trivia {
+        try await load(item: MediaItem(plex: item), library: PlexLibrary(plex), app: app)
+    }
+
+    /// The same for any library: Plex, Jellyfin, Emby or a Factrack server's media folders.
+    public static func load(item: MediaItem, library: any MediaLibrary, app: TriviaSettings) async throws -> Trivia {
         // Which title is this? Movies by their own id, episodes by the show's id + season/episode (SPEC 2: the IMDb
         // id, else tmdb-{id}, else for a show tvdb-{id}).
-        var imdb = item.titleKey
-        var season: Int?, episode: Int?
-        if item.type == "episode" {
-            season = item.parentIndex; episode = item.index
-            imdb = nil
-            if let show = item.grandparentRatingKey { imdb = try? await plex.metadata(show)?.titleKey }
-        }
-        let serverURL = URL(string: app.factrackServer.trimmingCharacters(in: .whitespaces))
-        let hasServer = !(app.factrackServer.trimmingCharacters(in: .whitespaces).isEmpty) && serverURL != nil
+        let what = await library.whatsPlaying(item)
+        let imdb = what.imdb
+        var serverText = app.factrackServer.trimmingCharacters(in: .whitespaces)
+        // Media folders play from a Factrack server, which is always the one to ask.
+        if let files = library as? ServerFilesLibrary { serverText = files.server.base.absoluteString }
+        let serverURL = URL(string: serverText)
+        let hasServer = !serverText.isEmpty && serverURL != nil
         let community = FactrackClient(base: URL(string: app.trackBase) ?? FactrackClient.dist)
         let source = FactrackSource(mode: hasServer ? app.source : .community, server: hasServer ? serverURL : nil,
                                     community: community)
-        let what = WhatsPlaying(imdb: imdb, season: season, episode: episode, plexRatingKey: item.ratingKey)
 
         var trivia: Trivia?
         var problem: String?
@@ -88,18 +90,21 @@ public enum TriviaLoader {
             problem = error.localizedDescription
         }
         if trivia == nil, source.mode != .server, let imdb,
-           let sample = Samples.bundle(imdb: imdb, season: season, episode: episode) {
+           let sample = Samples.bundle(imdb: imdb, season: what.season, episode: what.episode) {
             let track = Factrack.compile(sample, set: app.noteSet, level: app.level, lang: app.language,
                                          categories: app.categories, spoilers: app.spoilers)
             trivia = Trivia(session: FactrackSession(reference: track, bundle: sample), isSample: true)
         }
         guard let trivia else {
-            if imdb == nil { throw NoTrivia(reason: "Plex has no IMDb, TMDB or TVDB id for this item, so its notes can't be found. "
-                                    + "Fix the match in Plex (Fix Match), then try again.") }
+            if imdb == nil {
+                let place = library.kind == .files ? "Your Factrack server" : library.kind.name
+                throw NoTrivia(reason: "\(place) doesn't know which title this is (no IMDb, TMDB or TVDB id), so its "
+                               + "notes can't be found. " + library.kind.fixMatchHelp)
+            }
             throw NoTrivia(reason: problem ?? "Nobody has written notes for this title yet (\(imdb!)).")
         }
-        // A sidecar subtitle file Plex hands out whole fits the notes right away.
-        if !trivia.session.isFitted, let srt = await plex.dialogueSubtitles(for: item, lang: app.language) {
+        // A subtitle file the library hands out whole fits the notes right away.
+        if !trivia.session.isFitted, let srt = await library.dialogueSubtitles(for: item, lang: app.language) {
             trivia.session.addSubtitles(srt)
         }
         return trivia

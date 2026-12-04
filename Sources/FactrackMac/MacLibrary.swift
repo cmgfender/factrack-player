@@ -1,11 +1,16 @@
 import SwiftUI
 import Factrack
-import FactrackPlex
+import FactrackMedia
 
 struct MacLibrary: View {
     @Environment(MacModel.self) private var model
-    @State private var sections: [PlexDirectory] = []
-    @State private var selected: PlexDirectory?
+    /// Changes whenever the place does, so the libraries reload.
+    private var libraryID: String {
+        [model.mediaKind?.rawValue ?? "", model.server?.uri ?? "", model.jellyfin?.url ?? "", model.filesServer]
+            .joined(separator: "|")
+    }
+    @State private var sections: [MediaSection] = []
+    @State private var selected: MediaSection?
     @State private var path = NavigationPath()
     @State private var error: String?
     @State private var query = ""
@@ -19,8 +24,13 @@ struct MacLibrary: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     DemoButton()
-                    Text(model.server?.name ?? "").font(.caption).foregroundStyle(.secondary)
-                    Button("Change server") { model.server = nil }.font(.caption)
+                    HStack(spacing: 6) {
+                        Text(model.library.map { "\($0.kind.name) · \($0.name)" } ?? "").font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let kind = model.mediaKind { MediaBadge(kind: kind) }
+                    }
+                    if model.mediaKind == .plex { Button("Change server") { model.server = nil }.font(.caption) }
+                    Button("Change where your media is") { model.signOut() }.font(.caption)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,7 +46,7 @@ struct MacLibrary: View {
                         Text(error ?? "Pick a library").foregroundStyle(.secondary)
                     }
                 }
-                .navigationDestination(for: PlexItem.self) { item in
+                .navigationDestination(for: MediaItem.self) { item in
                     if item.type == "show" || item.type == "season" {
                         MacChildren(parent: item)
                     } else {
@@ -57,9 +67,9 @@ struct MacLibrary: View {
             }
         }
         .onChange(of: selected) { _, _ in path = NavigationPath() }
-        .task(id: model.server) {
+        .task(id: libraryID) {
             do {
-                sections = try await model.server?.sections() ?? []
+                sections = try await model.library?.sections() ?? []
                 if selected == nil { selected = sections.first }
             } catch {
                 self.error = "Couldn't load libraries: \(error.localizedDescription)"
@@ -71,10 +81,18 @@ struct MacLibrary: View {
 struct MacPoster: View {
     let url: URL?
     var width: CGFloat = 150
+    /// Shown instead when there is no picture (plain files have none).
+    var title: String = ""
 
     var body: some View {
         AsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: {
-            Rectangle().fill(.quaternary)
+            ZStack {
+                Rectangle().fill(.quaternary)
+                if url == nil && !title.isEmpty {
+                    Text(title).font(.headline).multilineTextAlignment(.center).padding(10)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .frame(width: width, height: width * 1.5)
         .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -83,8 +101,8 @@ struct MacPoster: View {
 
 struct MacGrid: View {
     @Environment(MacModel.self) private var model
-    let section: PlexDirectory
-    @State private var items: [PlexItem]?
+    let section: MediaSection
+    @State private var items: [MediaItem]?
 
     var body: some View {
         ScrollView {
@@ -93,7 +111,8 @@ struct MacGrid: View {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
                             VStack(alignment: .leading, spacing: 6) {
-                                MacPoster(url: model.server?.imageURL(item.thumb, width: 300, height: 450))
+                                MacPoster(url: model.library?.imageURL(item, art: false, width: 300, height: 450),
+                                          title: item.title)
                                 Text(item.title).font(.callout).lineLimit(1)
                                 Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
                             }
@@ -108,14 +127,14 @@ struct MacGrid: View {
             }
         }
         .navigationTitle(section.title)
-        .task(id: section) { items = try? await model.server?.items(section: section.key) }
+        .task(id: section) { items = try? await model.library?.items(in: section) }
     }
 }
 
 struct MacSearchResults: View {
     @Environment(MacModel.self) private var model
     let query: String
-    @State private var items: [PlexItem]?
+    @State private var items: [MediaItem]?
 
     var body: some View {
         ScrollView {
@@ -125,7 +144,8 @@ struct MacSearchResults: View {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
                             VStack(alignment: .leading, spacing: 6) {
-                                MacPoster(url: model.server?.imageURL(item.thumb, width: 300, height: 450))
+                                MacPoster(url: model.library?.imageURL(item, art: false, width: 300, height: 450),
+                                          title: item.title)
                                 Text(item.title).font(.callout).lineLimit(1)
                                 Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
                             }
@@ -143,19 +163,20 @@ struct MacSearchResults: View {
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(300))  // wait for typing to pause
             if Task.isCancelled { return }
-            items = (try? await model.server?.search(query)) ?? []
+            items = (try? await model.library?.search(query)) ?? []
         }
     }
 }
 
 struct MacChildren: View {
     @Environment(MacModel.self) private var model
-    let parent: PlexItem
-    @State private var children: [PlexItem]?
+    let parent: MediaItem
+    @State private var children: [MediaItem]?
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            MacPoster(url: model.server?.imageURL(parent.thumb, width: 400, height: 600), width: 200)
+            MacPoster(url: model.library?.imageURL(parent, art: false, width: 400, height: 600), width: 200,
+                      title: parent.title)
             List(children ?? []) { c in
                 NavigationLink(value: c) {
                     HStack {
@@ -167,15 +188,15 @@ struct MacChildren: View {
         }
         .padding(24)
         .navigationTitle(parent.title)
-        .task { children = try? await model.server?.children(of: parent.ratingKey) }
+        .task { children = try? await model.library?.children(of: parent) }
     }
 }
 
 struct MacDetail: View {
     @Environment(MacModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    let item: PlexItem
-    @State private var full: PlexItem?
+    let item: MediaItem
+    @State private var full: MediaItem?
     @State private var trivia: Trivia?
     @State private var triviaError: String?
     @State private var loading = true
@@ -188,7 +209,8 @@ struct MacDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .top, spacing: 28) {
-                    MacPoster(url: model.server?.imageURL(shown.thumb, width: 400, height: 600), width: 220)
+                    MacPoster(url: model.library?.imageURL(shown, art: false, width: 400, height: 600), width: 220,
+                              title: shown.title)
                     VStack(alignment: .leading, spacing: 12) {
                         Text(shown.title).font(.largeTitle.bold())
                         Text(shown.subtitle).foregroundStyle(.secondary)
@@ -227,30 +249,30 @@ struct MacDetail: View {
     }
 
     private func play() {
-        guard let server = model.server, let full else { return }
+        guard let library = model.library, let full else { return }
         Task {
             do {
                 // Carry the file's subtitles in the stream so notes can be lined up without a server.
                 let needsSubs = trivia.map { !$0.session.isFitted } ?? false
-                let pb = try await server.playback(for: full, subtitlesFor: needsSubs ? model.language : nil)
+                let pb = try await library.playback(for: full, subtitlesFor: needsSubs ? model.language : nil)
                 let req = PlayRequest(url: pb.url, title: full.title)
                 model.pending[req.id] = PendingPlay(trivia: trivia, subtitlePlaylist: pb.subtitlePlaylist,
                                                     finish: pb.finish)
                 playError = nil
                 openWindow(value: req)
             } catch {
-                playError = "Plex couldn't start this video: \(error.localizedDescription)"
+                playError = "\(library.kind.name) couldn't start this video: \(error.localizedDescription)"
             }
         }
     }
 
     private func load() async {
-        guard let server = model.server else { return }
-        full = (try? await server.metadata(item.ratingKey)) ?? item
+        guard let library = model.library else { return }
+        full = (try? await library.item(id: item.id)) ?? item
         loading = true
         defer { loading = false }
         do {
-            trivia = try await TriviaLoader.load(item: full ?? item, plex: server, app: model.triviaSettings)
+            trivia = try await TriviaLoader.load(item: full ?? item, library: library, app: model.triviaSettings)
             triviaError = nil
         } catch {
             trivia = nil
@@ -361,7 +383,13 @@ struct MacSettings: View {
             TextField("Language", text: $model.language)
             TextField("Your Factrack server (optional)", text: $model.factrackServer, prompt: Text("http://your-server:8642"))
             TextField("Community tracks URL", text: $model.trackBase)
-            Button("Sign out of Plex") { model.signOut() }
+            LabeledContent("Where your media is") {
+                HStack(spacing: 6) {
+                    Text(model.mediaKind?.name ?? "Not set up")
+                    if let kind = model.mediaKind { MediaBadge(kind: kind) }
+                }
+            }
+            Button("Change where your media is") { model.signOut() }
         }
         .padding(20)
     }

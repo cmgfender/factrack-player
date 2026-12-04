@@ -11,9 +11,10 @@ struct SignInView: View {
         VStack(spacing: 40) {
             Text("Factrack Player")
                 .font(.system(size: 76, weight: .bold))
-            Text("Trivia notes while you watch your Plex library.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                Text("Sign in with Plex").font(.title3).foregroundStyle(.secondary)
+                MediaBadge(kind: .plex)
+            }
 
             HStack(alignment: .center, spacing: 80) {
                 VStack(alignment: .leading, spacing: 24) {
@@ -33,7 +34,7 @@ struct SignInView: View {
             if let error {
                 Text(error).foregroundStyle(.red)
             }
-            Button("Try the demo without Plex") { showDemo = true }
+            Button("Try the demo without a media server") { showDemo = true }
         }
         .padding(80)
         .task { await signIn() }

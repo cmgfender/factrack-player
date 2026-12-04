@@ -1,6 +1,6 @@
 # Factrack Player
 
-A barebones Plex player for Apple TV whose whole point is **Factrack**: trivia notes that pop up while you watch,
+A barebones player for Apple TV whose whole point is **Factrack**: trivia notes that pop up while you watch,
 each with its proof. It's a proof of concept for the [Factrack format](https://github.com/cmgfender/factrack), not a
 replacement for the Plex app. Android comes later.
 
@@ -8,8 +8,17 @@ It also contains **Factrack for Swift**, a small library any iOS, tvOS or macOS 
 
 ## What it does
 
-- **Sign in with Plex** the TV way: a 4-letter code you enter at plex.tv/link.
-- **Browse** your movie and TV libraries, and **play** (direct play for MP4/MOV, otherwise Plex remuxes to HLS).
+- **Where is your media?** comes first. Pick one place (one at a time; switching forgets the old one):
+
+  | Place | Sign-in | Status |
+  | --- | --- | --- |
+  | Plex | A 4-letter code you enter at plex.tv/link | Recommended |
+  | Jellyfin | Its address, then a Quick Connect code or your password | Experimental |
+  | Emby | Its address, then your user name and password | Experimental |
+  | Media folders | Your Factrack server's address; it finds the titles and plays the files on your network | Experimental |
+
+- **Browse** your movie and TV libraries, and **play** (direct play for MP4/MOV, otherwise the server remuxes to
+  HLS). The screens are the same whichever place you picked.
 - **Trivia overlay**: the current note appears top-right, away from dialogue subtitles. Swipe down during playback
   for the **Trivia** panel with the note's source, the exact quote and a QR code to open the link on your phone.
   The transport bar's trivia menu switches Off / Light / Medium / Heavy on the fly.
@@ -21,13 +30,13 @@ Where notes come from, in order:
 1. **Your Factrack server**, if you set its address in Settings. It returns notes already fitted to the exact file
    (`GET /api/v1/plex/{ratingKey}/notes`).
 2. **The community tracks** (`raw.githubusercontent.com/cmgfender/factrack/dist`), fitted on the Apple TV using the
-   file's own text subtitles from Plex when it has some.
+   file's own text subtitles from Plex, Jellyfin or Emby when it has some.
 3. **A sample built into the app** (The Shawshank Redemption, `tt0111161`), used only when the community files
    can't be reached.
 
 There's also a **demo** (Settings, or the sign-in screen) that plays a 75-second scene from Night of the Living Dead
-(1968, public domain) with five AI-written notes, so the overlay can be tried without a Plex server. The clip ships in
-the package (`Sources/FactrackPlex/Resources/demo.mp4`), cut from the 1080p copy on archive.org
+(1968, public domain) with five AI-written notes, so the overlay can be tried without a media server. The clip ships in
+the package (`Sources/FactrackMedia/Resources/demo.mp4`), cut from the 1080p copy on archive.org
 (`Night.Of.The.Living.Dead_1080p`).
 
 ## Try it on your Mac in one command (no Xcode needed)
@@ -40,7 +49,7 @@ swift run FactrackMac
 ```
 
 Sign in with the code at plex.tv/link, pick a movie, press Play: notes pop up top-right in the player window, and
-clicking one shows its proof. "Play the demo" works without Plex. The trivia amount is in the toolbar; Factrack server
+clicking one shows its proof. "Play the demo" works without a media server. The trivia amount is in the toolbar; Factrack server
 and community settings are under Factrack Player, Settings (⌘,).
 
 ## Try the Apple TV version on your Mac (needs Xcode)
@@ -49,8 +58,8 @@ You need Xcode 16 or newer and Homebrew.
 
 ```bash
 gh repo clone cmgfender/factrack-player && cd factrack-player
-scripts/run-on-mac.sh --demo   # the overlay on the demo clip, no Plex needed
-scripts/run-on-mac.sh          # the real app: sign in with Plex, browse, play
+scripts/run-on-mac.sh --demo   # the overlay on the demo clip, no media server needed
+scripts/run-on-mac.sh          # the real app: say where your media is, browse, play
 ```
 
 It builds the app, opens the Apple TV simulator and launches it. In the simulator, the arrow keys move, Return
@@ -113,7 +122,14 @@ conformance files for fitting (sync, live sessions, HLS timestamp maps) and most
 (`Tests/FactrackTests/vectors`, refreshed with `scripts/update-vectors.sh`; the few not ported yet are listed in
 `ConformanceTests.swift`). Run `swift test`.
 
-**How this player does it** (a full example): `Sources/FactrackPlex` asks Plex for an HLS stream that carries the
+**Your own player's media** (Swift): the `FactrackMedia` product puts Plex, Jellyfin, Emby and a Factrack server's
+media folders behind one `MediaLibrary` protocol (sections, items, children, search, images, playback, subtitles), and
+`TriviaLoader.load(item:library:app:)` finds the notes for any of them. For a file you play yourself,
+`Factrack.identify(path:nfo:showNfo:)` works out which title it is (SPEC Appendix D) and
+`Factrack.fileHash(url)` gives its OpenSubtitles hash; a Factrack server's `match(name:hash:size:)` does both
+server-side. `FactrackPlex` is the old name of `FactrackMedia` and still works.
+
+**How this player does it** (a full example): `Sources/FactrackMedia` asks Plex for an HLS stream that carries the
 file's text subtitles (Plex only includes them while that subtitle track is selected on the file, so the player
 selects it for the length of playback and puts the old choice back afterwards), then feeds them to the session.
 
@@ -122,7 +138,8 @@ selects it for the length of playback and puts the old choice back afterwards), 
 | Path | What |
 | --- | --- |
 | `Sources/Factrack` | The Swift library (Foundation only) |
-| `Sources/FactrackPlex` | A small Plex client and "find the trivia for this Plex item", shared by both apps |
+| `Sources/FactrackMedia` | Plex, Jellyfin, Emby and server media folders behind one `MediaLibrary`, and "find the trivia for this item", shared by both apps |
+| `Sources/FactrackPlex` | The old name of FactrackMedia, kept so existing apps build unchanged |
 | `Sources/FactrackMac` | The Mac app (`swift run FactrackMac`) |
 | `Tests/FactrackTests` | Conformance tests against the shared vectors |
 | `App/` | The tvOS app (`project.yml` is the XcodeGen spec) |
@@ -132,9 +149,10 @@ CI (GitHub Actions, macOS) runs the library tests, builds the app for the tvOS S
 
 ## Known limits (it's a proof of concept)
 
-- The Plex token is kept in UserDefaults, not the Keychain.
-- No watch-progress reporting to Plex, no resume, no subtitle or audio track picker.
-- Fitting on the Apple TV needs text (SRT) subtitles that Plex will hand out; image subtitles can't be read, and then
+- Tokens (Plex, Jellyfin, Emby) are kept in UserDefaults, not the Keychain.
+- No watch-progress reporting, no resume, no subtitle or audio track picker.
+- Jellyfin, Emby and media folders are experimental: not yet tried against every server version.
+- Fitting on the Apple TV needs text (SRT) subtitles that the media server will hand out; image subtitles can't be read, and then
   notes play at the reference copy's times. A Factrack server fits them properly.
 
 ## License
