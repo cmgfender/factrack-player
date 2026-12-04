@@ -101,6 +101,18 @@ final class QualityTests: XCTestCase {
         XCTAssertEqual(again, q)
     }
 
+    /// A need without its lengths still reads as a sentence, never "0-minute stretches" or "at most 0 minutes".
+    func testMissingLengthsReadPlainly() throws {
+        let q = try JSONDecoder().decode(Quality.self, from: Data(#"""
+        {"tier": "bronze", "next": [{"need": "coverage", "have": 0.5, "want": 0.8},
+                                    {"need": "gap", "from_ms": 60000, "to_ms": 1260000}]}
+        """#.utf8))
+        XCTAssertEqual(q.next.map(\.explanation), [
+            "Checked facts in 50% of the title; needs 80%.",
+            "No fact from 0:01:00 to 0:21:00.",
+        ])
+    }
+
     func testNoTierAndTopTier() throws {
         let none = try JSONDecoder().decode(Quality.self, from: Data(#"{"tier": null, "next": [{"need": "notes"}]}"#.utf8))
         XCTAssertNil(none.tier)
