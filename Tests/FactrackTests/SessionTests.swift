@@ -53,3 +53,13 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(HLSSubtitleFeed.languageCodes("en").contains("eng"))
     }
 }
+
+final class PlexNotesDecodingTests: XCTestCase {
+    /// factrack-server before 0.3.2 sent `sync` without `notes` when it had no subtitles for the file.
+    func testSyncWithoutNotesCountStillDecodes() throws {
+        let json = #"{"title":"Die Hard","fitted_to_file":false,"sync":{"anchored":0,"hidden":[],"speed":1},"notes":[]}"#
+        let r = try JSONDecoder().decode(FactrackServer.PlexNotes.self, from: Data(json.utf8))
+        XCTAssertEqual(r.sync?.notes, 0)
+        XCTAssertEqual(r.sync?.speed, 1)
+    }
+}
