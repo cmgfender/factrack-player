@@ -5,7 +5,7 @@ public struct FactrackSource: Sendable {
     public enum Mode: String, CaseIterable, Codable, Sendable {
         /// Only the community repository. Needs no server; notes are fitted on the device.
         case community
-        /// Only your Factrack server, which fits notes to the exact file and serves what its owner chose.
+        /// Only your Factrack server's own notes (written, edited or imported there), fitted to the exact file.
         case server
         /// The server when it has the title, else the community repository.
         case both
@@ -98,9 +98,9 @@ public final class FactrackSession: @unchecked Sendable {
         var serverError: Error?
         if source.mode != .community, let url = source.server {
             let server = FactrackServer(base: url)
-            // "Only the server" means ask only it, and let it serve what its owner set it to (its own notes, and
-            // community notes too unless they turned that off). With both, ask it for both.
-            let serverSource: FactrackSource.Mode? = source.mode == .both ? .both : nil
+            // As in every Factrack library (SPEC 10): .server asks for source=server, only the notes saved on that
+            // server; .both asks it for both.
+            let serverSource: FactrackSource.Mode = source.mode
             do {
                 if let key = what.plexRatingKey,
                    let r = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
