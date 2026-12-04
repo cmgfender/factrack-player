@@ -22,8 +22,8 @@ Where notes come from, in order:
    (`GET /api/v1/plex/{ratingKey}/notes`).
 2. **The community tracks** (`raw.githubusercontent.com/cmgfender/factrack/dist`), fitted on the Apple TV using the
    file's own text subtitles from Plex when it has some.
-3. **A sample built into the app** (The Shawshank Redemption, `tt0111161`) so it can be tried before the community
-   files are published.
+3. **A sample built into the app** (The Shawshank Redemption, `tt0111161`), used only when the community files
+   can't be reached.
 
 There's also a **demo** (Settings, or the sign-in screen) that plays a 75-second scene from Night of the Living Dead
 (1968, public domain) with five AI-written notes, so the overlay can be tried without a Plex server. The clip ships in
@@ -95,7 +95,7 @@ If your subtitles only exist inside an HLS stream (Plex does this for subtitles 
 **With a Factrack server** (it fits notes to the exact file it knows):
 
 ```swift
-let source = FactrackSource(mode: .both, server: URL(string: "http://my-server:8765"))
+let source = FactrackSource(mode: .both, server: URL(string: "http://my-server:8642"))
 let trivia = try await FactrackSession.load(WhatsPlaying(imdb: "tt0111161", plexRatingKey: key), source: source)
 // .server: only the server. .both: the server, then the community. Same session API either way.
 ```
