@@ -116,7 +116,7 @@ public enum Factrack {
         }
         chosen.sort(by: byStartThenID)
         return Track(format: "factrack/0.2", title: bundle.title, ids: bundle.ids, episode: bundle.episode,
-                     reference: bundle.reference, license: bundle.license, language: lang,
+                     reference: bundle.reference, editions: bundle.editions, license: bundle.license, language: lang,
                      selection: Selection(set: set.rawValue, level: level.rawValue, categories: wanted,
                                           spoilers: spoilers ? nil : false), notes: chosen)
     }

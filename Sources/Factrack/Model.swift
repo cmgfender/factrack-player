@@ -234,15 +234,19 @@ public struct Track: Codable, Equatable, Sendable {
     public var ids: IDs?
     public var episode: Episode?
     public var reference: Reference?
+    /// The title's other cuts and their maps from the reference's times (SPEC 3.1), as written: read them with
+    /// `Factrack.cuts`. Left out of a track fitted to a copy's dialogue.
+    public var editions: JSONValue?
     public var license: String?
     public var language: String?
     public var selection: Selection?
     public var notes: [Note]
 
     public init(format: String? = "factrack/0.2", title: String? = nil, ids: IDs? = nil, episode: Episode? = nil,
-                reference: Reference? = nil, license: String? = nil, language: String? = nil,
-                selection: Selection? = nil, notes: [Note]) {
+                reference: Reference? = nil, editions: JSONValue? = nil, license: String? = nil,
+                language: String? = nil, selection: Selection? = nil, notes: [Note]) {
         self.format = format; self.title = title; self.ids = ids; self.episode = episode; self.reference = reference
+        self.editions = editions
         self.license = license; self.language = language; self.selection = selection; self.notes = notes
     }
 
@@ -250,7 +254,7 @@ public struct Track: Codable, Equatable, Sendable {
     public func notes(at ms: Int) -> [Note] { notes.filter { $0.isShowing(at: ms) } }
 
     enum CodingKeys: String, CodingKey {
-        case format, title, ids, episode, reference, license, language, selection, notes
+        case format, title, ids, episode, reference, editions, license, language, selection, notes
     }
 
     /// Read tolerantly (SPEC 11.1): notes a reader can't use are skipped, never an error.
@@ -261,6 +265,7 @@ public struct Track: Codable, Equatable, Sendable {
         ids = try? c.decodeIfPresent(IDs.self, forKey: .ids)
         episode = try? c.decodeIfPresent(Episode.self, forKey: .episode)
         reference = try? c.decodeIfPresent(Reference.self, forKey: .reference)
+        editions = try? c.decodeIfPresent(JSONValue.self, forKey: .editions)
         license = try? c.decodeIfPresent(String.self, forKey: .license)
         language = try? c.decodeIfPresent(String.self, forKey: .language)
         selection = try? c.decodeIfPresent(Selection.self, forKey: .selection)
@@ -276,19 +281,22 @@ public struct TitleBundle: Codable, Equatable, Sendable {
     public var ids: IDs?
     public var episode: Episode?
     public var reference: Reference?
+    /// The title's other cuts (SPEC 3.1), as written.
+    public var editions: JSONValue?
     public var license: String?
     public var official: [String]
     public var notes: [Note]
 
     public init(format: String? = "factrack-bundle/0.2", title: String? = nil, ids: IDs? = nil,
-                episode: Episode? = nil, reference: Reference? = nil, license: String? = nil,
-                official: [String] = [], notes: [Note] = []) {
+                episode: Episode? = nil, reference: Reference? = nil, editions: JSONValue? = nil,
+                license: String? = nil, official: [String] = [], notes: [Note] = []) {
         self.format = format; self.title = title; self.ids = ids; self.episode = episode; self.reference = reference
+        self.editions = editions
         self.license = license; self.official = official; self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
-        case format, title, ids, episode, reference, license, official, notes
+        case format, title, ids, episode, reference, editions, license, official, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -298,6 +306,7 @@ public struct TitleBundle: Codable, Equatable, Sendable {
         ids = try? c.decodeIfPresent(IDs.self, forKey: .ids)
         episode = try? c.decodeIfPresent(Episode.self, forKey: .episode)
         reference = try? c.decodeIfPresent(Reference.self, forKey: .reference)
+        editions = try? c.decodeIfPresent(JSONValue.self, forKey: .editions)
         license = try? c.decodeIfPresent(String.self, forKey: .license)
         official = c.lossy(String.self, .official)
         notes = c.lossy(Note.self, .notes)
@@ -330,12 +339,14 @@ public struct SyncStats: Codable, Equatable, Sendable {
     public var hidden: [String]
     /// Playback speed relative to the reference copy (1, or about 0.959 / 1.043 for PAL releases).
     public var speed: Double
+    /// The cut the notes were moved to without dialogue (`Factrack.toCut`), when one was picked.
+    public var edition: String?
 
-    public init(notes: Int, anchored: Int, hidden: [String], speed: Double) {
-        self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed
+    public init(notes: Int, anchored: Int, hidden: [String], speed: Double, edition: String? = nil) {
+        self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed; self.edition = edition
     }
 
-    enum CodingKeys: String, CodingKey { case notes, anchored, hidden, speed }
+    enum CodingKeys: String, CodingKey { case notes, anchored, hidden, speed, edition }
 
     /// Tolerant: a server that couldn't read the file's subtitles may leave fields out (factrack-server before 0.3.2
     /// sent no `notes` count then). Missing stats must never cost a player the notes themselves.
@@ -345,6 +356,7 @@ public struct SyncStats: Codable, Equatable, Sendable {
         anchored = try c.decodeIfPresent(Int.self, forKey: .anchored) ?? 0
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+        edition = try? c.decodeIfPresent(String.self, forKey: .edition)
     }
 }
 

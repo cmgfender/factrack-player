@@ -5,7 +5,7 @@ import XCTest
 /// The files in vectors/ (copied from cmgfender/factrack tests/vectors) must come out exactly as the Python
 /// reference says. Refresh them with scripts/update-vectors.sh.
 ///
-/// This port conforms as a Fitter (sync/, session/, parse-timestamp-map.json) and as a Reader and Renderer for every
+/// This port conforms as a Fitter (sync/, session/, cut.json, parse-timestamp-map.json) and as a Reader and Renderer for every
 /// compile/ and render/ .srt vector, including tolerant reading, untrusted markup and wide scripts. Not ported yet:
 /// WebVTT output (render/*.vtt), the combined track's vectors
 /// and contribute links.
@@ -156,7 +156,8 @@ final class ConformanceTests: XCTestCase {
         for f in fs {
             let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: f)) as! [String: Any]
             let track = try JSONDecoder().decode(Track.self, from: JSONSerialization.data(withJSONObject: raw["track"]!))
-            let session = FactrackSession(reference: track, tsZero: raw["ts_zero"] as! Int)
+            let session = FactrackSession(reference: track, tsZero: raw["ts_zero"] as! Int,
+                                          edition: raw["edition"] as? String, durationMs: raw["duration_ms"] as? Int)
             let feeds = raw["feeds"] as! [String]
             let expected = raw["expected"] as! [[String: Any]]
             XCTAssertEqual(expected.count, feeds.count + 1, f.lastPathComponent)
@@ -174,6 +175,24 @@ final class ConformanceTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// SPEC 6.7, every case of cut.json.
+    func testCut() throws {
+        let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.vectors.appendingPathComponent("cut.json"))) as! [[String: Any]]
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let name = c["name"] as! String
+            let track = try JSONDecoder().decode(Track.self, from: JSONSerialization.data(withJSONObject: c["track"]!))
+            let got = Factrack.toCut(track, edition: c["edition"] as? String, durationMs: c["duration_ms"] as? Int)
+            let expected = c["expected"] as! [String: Any]
+            assertSameJSON(try plain(got.track), try plain(JSONSerialization.data(withJSONObject: expected["track"]!)),
+                           "\(name) track")
+            assertSameJSON(try plain(got.stats), try plain(JSONSerialization.data(withJSONObject: expected["stats"]!)),
+                           "\(name) stats")
+        }
+        XCTAssertEqual(Factrack.cutKey("Director's Cut"), ["director"])
+        XCTAssertEqual(Factrack.cutKey("Directors cut"), ["director"])
     }
 
     func testParseTimestampMap() throws {

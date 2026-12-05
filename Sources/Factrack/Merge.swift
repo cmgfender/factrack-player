@@ -58,6 +58,7 @@ extension Factrack {
         }
         var base = first
         base.notes = []; base.official = []
+        base.editions = nil  // its maps start from the first source's clock, which the merged times are not on
         var ref = base.reference ?? Reference()
         ref.runtimeMs = cues.last!.endMs
         base.reference = ref
