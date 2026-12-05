@@ -98,6 +98,17 @@ let watcher = FactrackPlaybackObserver(player: avPlayer, track: trivia!.track) {
 trivia?.onChange = { track in Task { @MainActor in watcher.track = track } }
 ```
 
+A film with more than one cut (a director's cut and a theatrical cut, say) is timed on one of them. Tell the
+session which cut you're playing and how long it runs, and until its dialogue arrives the notes move to that cut
+and hide in scenes it doesn't have (SPEC 6.7):
+
+```swift
+var what = WhatsPlaying(imdb: "tt0320661")
+what.edition = plexItem.editionTitle   // "Director's Cut", or nil
+what.durationMs = plexItem.duration
+let trivia = try await FactrackSession.load(what, source: .community)
+```
+
 If your subtitles only exist inside an HLS stream (Plex does this for subtitles embedded in the file),
 `HLSSubtitleFeed(master: streamURL).start { cues in trivia?.addCues(cues) }` reads them as they're made.
 

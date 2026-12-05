@@ -38,6 +38,10 @@ public struct WhatsPlaying: Sendable {
     public var library: String?
     /// The library's own id for the item: Plex's ratingKey, Jellyfin's or Emby's item id, or a media folder file's id.
     public var libraryItem: String?
+    /// The copy's cut, as the library names it (Plex's `editionTitle`, e.g. "Director's Cut"), and its running
+    /// time. Until the copy's dialogue arrives, notes move to that cut when the title maps it (SPEC 6.7).
+    public var edition: String?
+    public var durationMs: Int?
 
     public init(imdb: String? = nil, season: Int? = nil, episode: Int? = nil, plexRatingKey: String? = nil) {
         self.imdb = imdb; self.season = season; self.episode = episode; self.plexRatingKey = plexRatingKey
@@ -88,17 +92,31 @@ public final class FactrackSession: @unchecked Sendable {
     private var cueKeys = Set<String>()
     private var lastStats: SyncStats?
     private let fittedByServer: Bool
+    /// The copy's cut and running time, used until its dialogue arrives (SPEC 6.7).
+    public let edition: String?
+    public let durationMs: Int?
     /// The MPEG-TS time (90 kHz) of the copy's start, for HLS WebVTT segments (SPEC 6.1). Plex: the default.
     public let tsZero: Int
 
+    /// `edition` and `durationMs` say which cut this copy is (e.g. Plex's edition title and the item's duration):
+    /// without dialogue, notes move to that cut when the title maps it, and hide in scenes it doesn't have.
     public init(reference: Track, origin: Origin = .community, fittedByServer: Bool = false, bundle: TitleBundle? = nil,
-                tsZero: Int = 900_000) {
+                tsZero: Int = 900_000, edition: String? = nil, durationMs: Int? = nil) {
         self.tsZero = tsZero
         self.reference = reference
-        self.current = reference
         self.origin = origin
         self.fittedByServer = fittedByServer
         self.bundle = bundle
+        self.edition = edition
+        self.durationMs = durationMs
+        self.current = reference
+        self.current = withoutDialogue()
+    }
+
+    /// The track to show before any dialogue: moved to this copy's cut when it is known and mapped.
+    private func withoutDialogue() -> Track {
+        guard !fittedByServer, edition != nil || durationMs != nil else { return reference }
+        return Factrack.toCut(reference, edition: edition, durationMs: durationMs).track
     }
 
     /// Find the trivia for what's playing. Nil when nobody has written notes for it.
@@ -127,13 +145,15 @@ public final class FactrackSession: @unchecked Sendable {
                 }
                 if let r = exact {
                     // Fitted to the exact Plex file when the server could read its subtitles.
-                    return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false)
+                    return FactrackSession(reference: r.track, origin: .server, fittedByServer: r.fittedToFile ?? false,
+                                           edition: what.edition, durationMs: what.durationMs)
                 }
                 if let imdb = what.imdb,
                    let t = try await server.track(imdb: imdb, season: what.season, episode: what.episode,
                                                   source: serverSource, set: set, level: level, lang: lang,
                                                   categories: categories, spoilers: spoilers) {
-                    return FactrackSession(reference: t, origin: .server)
+                    return FactrackSession(reference: t, origin: .server, edition: what.edition,
+                                           durationMs: what.durationMs)
                 }
             } catch {
                 serverError = error
@@ -147,7 +167,8 @@ public final class FactrackSession: @unchecked Sendable {
         guard let bundle = try await source.community.bundle(imdb: imdb, season: what.season, episode: what.episode)
         else { return nil }
         return FactrackSession(reference: Factrack.compile(bundle, set: set, level: level, lang: lang,
-                                                           categories: categories, spoilers: spoilers), bundle: bundle)
+                                                           categories: categories, spoilers: spoilers), bundle: bundle,
+                               edition: what.edition, durationMs: what.durationMs)
     }
 
     /// Notes on screen at `ms`.
@@ -198,7 +219,7 @@ public final class FactrackSession: @unchecked Sendable {
         let t: Track = lock.withLock {
             reference = Factrack.compile(bundle, set: set, level: level, lang: lang, categories: categories,
                                          spoilers: spoilers)
-            current = cues.isEmpty ? reference : refit()
+            current = cues.isEmpty ? withoutDialogue() : refit()
             return current
         }
         onChange?(t)

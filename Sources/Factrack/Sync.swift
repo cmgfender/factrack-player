@@ -75,6 +75,7 @@ extension Factrack {
     static let wrongLineMs = 10_000  // a match this far off from both (agreeing) neighbours found the wrong copy
     static let wrongRatio = 4  // ... or this many times further off than the neighbours are from each other
     static let nearMinWords = 2  // a one-word near line ("No!") is said all through a film: never tried
+    static let anywhereMinWords = 3  // a line looked for in the whole copy needs this many words
     /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
     static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
 
@@ -91,12 +92,14 @@ extension Factrack {
 
     enum Found: Equatable { case one(Int), many, none }
 
-    /// Where this copy says `text`, within 15 minutes of `expected`: single cues first, then joined pairs.
+    /// Where this copy says `text`, within 15 minutes of `expected` (anywhere when nil): single cues first, then
+    /// joined pairs.
     /// A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`.
-    static func match(_ text: String, expected: Int, groups: [[(Int, String)]]) -> Found {
+    /// A nil `expected` looks anywhere in the copy.
+    static func match(_ text: String, expected: Int?, groups: [[(Int, String)]]) -> Found {
         for group in groups {
             var hits = Set<Int>()
-            for (start, line) in group where abs(start - expected) <= windowMs && similar(text, line) {
+            for (start, line) in group where (expected.map { abs(start - $0) <= windowMs } ?? true) && similar(text, line) {
                 hits.insert(start)
             }
             if hits.count == 1 { return .one(hits.first!) }
@@ -135,19 +138,33 @@ extension Factrack {
         var found: [Int: (ref: Int, at: Int)] = [:]
         var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
         var byNear = Set<Int>()  // notes matched by one of their near lines rather than their anchor
+        var lastShift = 0  // the latest match's offset (copy time minus reference time), in note order
         for (i, n) in notes.enumerated() {
-            var kinds: [Found] = []
             let hasAnchor = !(n.anchor?.text.isEmpty ?? true)
-            for (j, (text, refMs)) in anchors(n).enumerated() {
-                let kind = match(text, expected: refMs, groups: groups)
-                kinds.append(kind)
-                if case .one(let at) = kind {
-                    found[i] = (refMs, at)
-                    if j > 0 || !hasAnchor { byNear.insert(i) }
-                    break
+            let lines = anchors(n)  // the anchor line, then the lines around it
+            // Look where the reference has each line; if none is there, where the copy has been running so far;
+            // then anywhere in the copy, for lines of 3 words or more. A copy that has lost more than the search
+            // window (a theatrical cut of a long director's cut) still finds its lines.
+            var kinds: [Found] = []
+            for shift in (lastShift != 0 ? [0, lastShift, nil] : [0, nil]) as [Int?] {
+                kinds = []
+                for (j, (text, refMs)) in lines.enumerated() {
+                    if shift == nil && normalize(text).count < anywhereMinWords {
+                        kinds.append(.none)
+                        continue
+                    }
+                    let kind = match(text, expected: shift.map { refMs + $0 }, groups: groups)
+                    kinds.append(kind)
+                    if case .one(let at) = kind {
+                        found[i] = (refMs, at)
+                        lastShift = at - refMs
+                        if j > 0 || !hasAnchor { byNear.insert(i) }
+                        break
+                    }
                 }
+                if found[i] != nil || !kinds.allSatisfy({ $0 == .none }) { break }
             }
-            if kinds.count > 1 && kinds.allSatisfy({ $0 == .none }) { absent.insert(i) }
+            if lines.count > 1 && found[i] == nil && kinds.allSatisfy({ $0 == .none }) { absent.insert(i) }
         }
 
         // Speed: the candidate under which neighbouring matched lines jump least often (a jump is an added or
@@ -226,6 +243,7 @@ extension Factrack {
             var ref = out.reference ?? Reference()
             ref.runtimeMs = last.endMs
             out.reference = ref
+            out.editions = nil  // its maps start from the reference's clock, which these times no longer are on
         }
         let stats = SyncStats(notes: kept.count, anchored: offsets.count, hidden: hidden,
                               speed: (speed * 10000).rounded() / 10000)
