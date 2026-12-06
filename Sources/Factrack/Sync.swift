@@ -50,7 +50,11 @@ extension Factrack {
 
     /// Do two subtitle lines say the same thing? Tolerates splits, small rewordings and punctuation.
     public static func similar(_ a: String, _ b: String) -> Bool {
-        let wa = normalize(a), wb = normalize(b)
+        similar(words: normalize(a), normalize(b))
+    }
+
+    /// `similar` on lines already normalized (the copy's cues are normalized once, not once per comparison).
+    static func similar(words wa: [String], _ wb: [String]) -> Bool {
         if wa.isEmpty || wb.isEmpty { return false }
         if wa == wb { return true }
         let (short, long) = wa.count <= wb.count ? (wa, wb) : (wb, wa)
@@ -79,12 +83,14 @@ extension Factrack {
     /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
     static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
 
-    static func candidates(_ cues: [Cue]) -> [[(Int, String)]] {
-        let singles = cues.map { ($0.startMs, $0.text) }
-        var pairs: [(Int, String)] = []
+    /// Each cue (and each back-to-back pair) with its start and its words, normalized once here: matching
+    /// compares every note's lines with up to the whole copy, a few times over.
+    static func candidates(_ cues: [Cue]) -> [[(Int, [String])]] {
+        let singles = cues.map { ($0.startMs, normalize($0.text)) }
+        var pairs: [(Int, [String])] = []
         if cues.count > 1 {
             for i in 0..<(cues.count - 1) where cues[i + 1].startMs - cues[i].endMs <= joinGapMs {
-                pairs.append((cues[i].startMs, cues[i].text + " " + cues[i + 1].text))
+                pairs.append((cues[i].startMs, normalize(cues[i].text + " " + cues[i + 1].text)))
             }
         }
         return [singles, pairs]
@@ -96,10 +102,12 @@ extension Factrack {
     /// joined pairs.
     /// A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`.
     /// A nil `expected` looks anywhere in the copy.
-    static func match(_ text: String, expected: Int?, groups: [[(Int, String)]]) -> Found {
+    static func match(_ text: String, expected: Int?, groups: [[(Int, [String])]]) -> Found {
+        let words = normalize(text)
+        if words.isEmpty { return .none }  // similar() matches nothing to an empty line
         for group in groups {
             var hits = Set<Int>()
-            for (start, line) in group where (expected.map { abs(start - $0) <= windowMs } ?? true) && similar(text, line) {
+            for (start, line) in group where (expected.map { abs(start - $0) <= windowMs } ?? true) && similar(words: words, line) {
                 hits.insert(start)
             }
             if hits.count == 1 { return .one(hits.first!) }
