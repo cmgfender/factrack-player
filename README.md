@@ -146,6 +146,22 @@ media folders behind one `MediaLibrary` protocol (sections, items, children, sea
 `Factrack.fileHash(url)` gives its OpenSubtitles hash; a Factrack server's `match(name:hash:size:)` does both
 server-side. `FactrackPlex` is the old name of `FactrackMedia` and still works.
 
+**A second screen** (a phone showing the facts for whatever another app plays): read the sessions, pick one, and
+let a `Follower` keep the clock (SPEC 10.1, 10.2).
+
+```swift
+let ages = SessionAges()
+let follower = Follower(notes: track.notes)      // fitted notes for the session's item
+// Every 2 seconds while open: from a Factrack server (`server.nowPlaying(token:)`, already aged), or straight
+// from the media server:
+let sessions = ages.update(try await plex.nowPlaying())   // or jellyfin.nowPlaying()
+if let s = Factrack.pickSession(sessions).session {
+    let now = Int(Date().timeIntervalSince1970 * 1000)
+    follower.report(at: now - (s.ageMs ?? 0), item: s.item, state: s.state, positionMs: s.positionMs, rate: s.rate ?? 1)
+}
+let view = follower.at(Int(Date().timeIntervalSince1970 * 1000))   // view.current is the note to show now
+```
+
 **How this player does it** (a full example): `Sources/FactrackMedia` asks Plex for an HLS stream that carries the
 file's text subtitles (Plex only includes them while that subtitle track is selected on the file, so the player
 selects it for the length of playback and puts the old choice back afterwards), then feeds them to the session.

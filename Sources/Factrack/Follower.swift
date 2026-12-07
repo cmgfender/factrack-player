@@ -168,11 +168,17 @@ public struct NowPlayingSession: Codable, Equatable, Sendable, Identifiable {
         public var id: String
         public var name: String?
         public var product: String?
+        public init(id: String, name: String? = nil, product: String? = nil) {
+            self.id = id; self.name = name; self.product = product
+        }
     }
     public struct Episode: Codable, Equatable, Sendable {
         public var show: String?
         public var season: Int?
         public var number: Int?
+        public init(show: String? = nil, season: Int? = nil, number: Int? = nil) {
+            self.show = show; self.season = season; self.number = number
+        }
     }
     public var id: String
     public var mine: Bool
@@ -192,6 +198,15 @@ public struct NowPlayingSession: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, mine, player, library, item, key, title, episode, state, rate, fitted
         case positionMs = "position_ms", ageMs = "age_ms", notesUrl = "notes_url"
+    }
+
+    public init(id: String, mine: Bool, player: Player? = nil, library: String? = nil, item: String? = nil,
+                key: String? = nil, title: String? = nil, episode: Episode? = nil, state: PlaybackState = .playing,
+                positionMs: Int = 0, ageMs: Int? = nil, rate: Double? = nil, fitted: Bool? = nil,
+                notesUrl: String? = nil) {
+        self.id = id; self.mine = mine; self.player = player; self.library = library; self.item = item
+        self.key = key; self.title = title; self.episode = episode; self.state = state; self.positionMs = positionMs
+        self.ageMs = ageMs; self.rate = rate; self.fitted = fitted; self.notesUrl = notesUrl
     }
 
     public init(from decoder: Decoder) throws {
