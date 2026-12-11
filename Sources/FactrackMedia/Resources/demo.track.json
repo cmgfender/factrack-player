@@ -29,7 +29,7 @@
         }
       ],
       "origin": "ai",
-      "reviewed": false
+      "reviewed": true
     },
     {
       "id": "demo-2",
@@ -49,7 +49,7 @@
         }
       ],
       "origin": "ai",
-      "reviewed": false
+      "reviewed": true
     },
     {
       "id": "demo-3",
@@ -69,7 +69,7 @@
         }
       ],
       "origin": "ai",
-      "reviewed": false
+      "reviewed": true
     },
     {
       "id": "demo-4",
@@ -89,7 +89,7 @@
         }
       ],
       "origin": "ai",
-      "reviewed": false
+      "reviewed": true
     },
     {
       "id": "demo-5",
