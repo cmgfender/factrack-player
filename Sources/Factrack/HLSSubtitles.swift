@@ -15,8 +15,9 @@ public struct HLSSubtitleFeed: Sendable {
     /// Added to every cue time. HLS WebVTT segments carry times relative to the stream's start in most players
     /// (Plex included), so the default is 0.
     public var offsetMs: Int
-    /// With a `position`, read at most this far ahead of playback.
-    public var maxAheadMs = 180_000
+    /// With a `position`, read at most this far ahead of playback. Kept short: a server making the stream as it
+    /// plays (Plex) may start it over at a piece asked for far beyond what it has made.
+    public var maxAheadMs = 60_000
     /// With a `position`, an empty piece counts as "no dialogue here" only once playback is this far past it
     /// (before that it may just not be made yet).
     public var settleMs = 10_000
@@ -106,11 +107,22 @@ public struct HLSSubtitleFeed: Sendable {
                     if let position {
                         let now = await position()
                         let seg = segments[next]
-                        if seg.endMs < now - 30_000 || seg.startMs > now + maxAheadMs {
-                            // Playback jumped (either way), or we fell behind: carry on from the piece now playing.
-                            if let j = segments.firstIndex(where: { $0.endMs > now }), j != next {
-                                next = j
+                        let behind = seg.endMs < now - 30_000, ahead = seg.startMs > now + maxAheadMs
+                        if behind || ahead {
+                            // Playback jumped (either way), or we fell behind: carry on from the first piece not
+                            // read yet at or after the one now playing.
+                            let j = segments.firstIndex(where: { $0.endMs > now }) ?? next
+                            let k = segments.indices[j...].first { !done.contains($0) } ?? segments.count
+                            if behind ? k > next : k < next {
+                                next = k
                                 tries = 0
+                                continue
+                            }
+                            // Far enough ahead of playback: wait for it to catch up. (This used to jump back to the
+                            // piece playing, skip the pieces already read and land here again, a loop with no pause
+                            // that kept a core and the main thread busy for as long as the feed stayed ahead.)
+                            if ahead {
+                                try? await Task.sleep(nanoseconds: 2_000_000_000)
                                 continue
                             }
                         }
