@@ -64,6 +64,21 @@ final class FollowTests: XCTestCase {
         }
     }
 
+    func testProjectedPositionAndFreshness() {
+        for rate in [0.5, 1, 2] {
+            let f = Follower()
+            var s = NowPlayingSession(id: "1", mine: true, item: "movie", title: "Title",
+                                      state: .playing, positionMs: 105000, ageMs: 5000, rate: rate)
+            f.reportProjected(s, receivedAt: 5000)
+            XCTAssertEqual(f.at(5000).positionMs, 105000)
+            XCTAssertEqual(f.at(6000).positionMs, 105000 + Int(1000 * rate))
+            XCTAssertEqual(f.at(30001).state, "lost")
+            s.state = .paused
+            f.reportProjected(s, receivedAt: 35000)
+            XCTAssertEqual(f.at(36000).positionMs, 105000)
+        }
+    }
+
     func testANowPlayingAnswerDecodes() throws {
         let json = #"{"sessions": [{"id": "a1", "mine": true, "player": {"id": "atv", "name": "Living Room", "product": "Infuse"},"library": "plex", "item": "42764", "key": "movies/tt0099785", "title": "Home Alone", "episode": null, "state": "paused", "position_ms": 3252000, "age_ms": 1200, "rate": 1.0, "fitted": null, "notes_url": "/api/v1/media/plex/42764/notes"}]}"#
         let np = try JSONDecoder().decode(NowPlaying.self, from: Data(json.utf8))

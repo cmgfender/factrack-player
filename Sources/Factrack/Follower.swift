@@ -69,7 +69,8 @@ public final class Follower {
         guard state == .playing else { return pos }
         var dt = t - atMs
         if dt > FollowTiming.staleMs { dt = FollowTiming.staleMs }
-        let ease = dt >= 0 ? err * max(0.0, 1 - Double(dt) / Double(FollowTiming.easeMs)) : err
+        let duration = max(Double(FollowTiming.easeMs), rate > 0 ? -err / rate : 0)
+        let ease = dt >= 0 ? err * max(0.0, 1 - Double(dt) / duration) : err
         return max(0, Follower.halfUp(Double(pos) + Double(dt) * rate - ease))
     }
 
@@ -110,6 +111,17 @@ public final class Follower {
         seen.sort(by: order)
         skipped.sort(by: order)
         last = to
+    }
+
+    /// SPEC 10.1 already projects a playing position to the time of the answer.
+    /// Restore the original sample so its age counts toward loss of signal only once.
+    @discardableResult
+    public func reportProjected(_ session: NowPlayingSession, receivedAt now: Int) -> String {
+        let age = min(max(session.ageMs ?? 0, 0), Int(Int32.max))
+        let speed = session.rate.flatMap { $0.isFinite && $0 > 0 && $0 <= 100 ? $0 : nil } ?? 1
+        let advance = session.state == .playing ? Int(Double(age) * speed) : 0
+        return report(at: now - age, item: session.item, state: session.state,
+                      positionMs: max(0, session.positionMs) - advance, rate: speed)
     }
 
     /// One report: what is playing (`item`, any id; nil when nothing is), its state and its position as of `at`.
