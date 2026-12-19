@@ -10,7 +10,7 @@ jobs:
     name: Swift library (conformance vectors)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: swift --version
       - run: swift test
       - name: Mac app builds
@@ -20,7 +20,7 @@ jobs:
     name: tvOS app (build + simulator screenshots)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -36,13 +36,13 @@ jobs:
         run: scripts/screenshots.sh App/build/Build/Products/Debug-appletvsimulator/FactrackPlayer.app screenshots
       - name: The one-command Mac script works
         run: scripts/run-on-mac.sh --demo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: screenshots
           path: screenshots
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: FactrackPlayer.xcodeproj
           path: App/FactrackPlayer.xcodeproj
