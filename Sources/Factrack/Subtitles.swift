@@ -296,8 +296,10 @@ extension Factrack {
             if duration < min(note.durationMs, cutShortMs) { continue }  // cut too short to read: the next note takes over
             let body = plain(clean(note.text))
             var text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
-            if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle
-                text = clean(text + " (" + plain(clean(label)) + ")")
+            if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle,
+                // with no-break spaces so the label is never split across two lines
+                let kept = plain(clean(label)).replacingOccurrences(of: " ", with: "\u{00A0}")
+                text = pyStrip(text + " (" + kept + ")")
             }
             let pl = pages(text)
             for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: duration, pages: pl), pl) {
