@@ -4,6 +4,10 @@ extension Factrack {
     public static let defaultPrefix = "\u{24D8} "
     static let lineWidth = 42
     static let linesPerPage = 2
+    /// The narrowest width a note is re-wrapped at to fill its pages evenly (SPEC 8.1 step 4).
+    static let minWidth = 21
+    /// Keeps two pieces of a line together: the unchecked label's spaces, and the prefix's (SPEC 8.1 steps 2 and 3).
+    static let nbsp: Unicode.Scalar = "\u{00A0}"
 
     // MARK: - Reading subtitles
 
@@ -201,14 +205,23 @@ extension Factrack {
     }
 
     // Wide characters (Chinese and Japanese, `isWide` in Sync.swift) may start a new subtitle line and take two
-    // columns of width (SPEC 2, "Wide scripts").
+    // columns of width (SPEC 2, "Wide characters").
+
+    /// Also two columns on screen, but written with spaces between words, so lines break only at spaces: Hangul,
+    /// and emoji (SPEC 2, double-width characters).
+    static let doubleRanges: [ClosedRange<UInt32>] = [0x1100...0x115F, 0xA960...0xA97F, 0xAC00...0xD7A3,
+                                                      0x1F300...0x1F64F, 0x1F680...0x1F6FF, 0x1F900...0x1F9FF,
+                                                      0x1FA70...0x1FAFF]
+    static func isDouble(_ s: Unicode.Scalar) -> Bool {
+        s.value >= 0x1100 && (isWide(s) || doubleRanges.contains { $0.contains(s.value) })
+    }
 
     /// A line may not start with closing punctuation, or end with opening punctuation (kinsoku shori).
     static let noStart = Set("、。，．・：；？！ー）」』】〕〉》〙〗｝］〟’”ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".unicodeScalars)
     static let noEnd = Set("（「『【〔〈《〘〖｛［〝‘“".unicodeScalars)
 
-    /// How wide a line is: wide (Chinese and Japanese) characters count two, everything else one.
-    static func columns(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 + (isWide($1) ? 2 : 1) } }
+    /// How wide a line is: double-width characters (Chinese, Japanese, Korean, emoji) count two, others one.
+    static func columns(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 + (isDouble($1) ? 2 : 1) } }
 
     /// (separator, piece) pairs a line may break between. Words are split at spaces; a word with wide characters
     /// may also break before or after each of them, except where kinsoku forbids.
@@ -218,7 +231,8 @@ extension Factrack {
             var piece = String.UnicodeScalarView()
             var sep = " "
             for ch in word.unicodeScalars {
-                if let prev = piece.last, isWide(ch) || isWide(prev), !noStart.contains(ch), !noEnd.contains(prev) {
+                if let prev = piece.last, isWide(ch) || isWide(prev), !noStart.contains(ch), !noEnd.contains(prev),
+                   ch != nbsp, prev != nbsp {  // never beside a no-break space
                     out.append((sep, String(piece)))
                     piece = String.UnicodeScalarView()
                     sep = ""
@@ -255,7 +269,7 @@ extension Factrack {
         if lines.count <= 1 { return lines.isEmpty ? [[""]] : [lines] }
         let target = 2 * ((lines.count + linesPerPage - 1) / linesPerPage)
         var best = lines
-        for width in stride(from: lineWidth, through: 1, by: -1) {
+        for width in stride(from: lineWidth, through: minWidth, by: -1) {  // never narrower: one long word can't squeeze the rest
             let cand = wrap(text, width: width)
             if cand.count == target { best = cand; break }
             if cand.count > target { break }
@@ -295,13 +309,23 @@ extension Factrack {
             let duration = k + 1 == notes.count ? note.durationMs : min(note.durationMs, notes[k + 1].startMs - note.startMs)
             if duration < min(note.durationMs, cutShortMs) { continue }  // cut too short to read: the next note takes over
             let body = plain(clean(note.text))
-            var text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
+            // A prefix ending in a space stays with the first word (a no-break space, written as a space)
+            let lead = pyStrip(prefix).isEmpty ? "" : clean(prefix)
+            let join = !lead.isEmpty && !body.isEmpty && prefix.unicodeScalars.last.map { ws.contains($0) } == true
+            var text = lead + (join ? String(nbsp) : "") + body
             if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle,
                 // with no-break spaces so the label is never split across two lines
                 let kept = plain(clean(label)).replacingOccurrences(of: " ", with: "\u{00A0}")
                 text = pyStrip(text + " (" + kept + ")")
             }
-            let pl = pages(text)
+            var pl = pages(text)
+            if join {
+                var first = Array(pl[0][0].unicodeScalars)
+                if let i = first.firstIndex(of: nbsp) {
+                    first[i] = " "
+                    pl[0][0] = String(String.UnicodeScalarView(first))
+                }
+            }
             for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: duration, pages: pl), pl) {
                 if e > s { out.append((s, e, page)) }  // a page with no time on screen is left out
             }
