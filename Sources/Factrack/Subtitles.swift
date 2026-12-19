@@ -190,6 +190,16 @@ extension Factrack {
 
     /// Characters subtitle players read as markup (<i>, <font>, {\an8}) are shown as lookalikes instead, so a note's
     /// text is always shown as written and can never restyle or move the subtitles.
+    /// The text without control characters other than whitespace (SPEC 8.1 step 2): a stray NUL can make a player
+    /// read the whole file as another encoding.
+    static func noControls(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in text.unicodeScalars where !(u.value <= 0x08 || (0x0E...0x1F).contains(u.value) || (0x7F...0x9F).contains(u.value)) {
+            out.append(u)
+        }
+        return String(out)
+    }
+
     static func plain(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         for u in text.unicodeScalars {
@@ -308,15 +318,15 @@ extension Factrack {
             // A note ends where the next one starts (a copy that cut a scene can bring two notes closer than they last).
             let duration = k + 1 == notes.count ? note.durationMs : min(note.durationMs, notes[k + 1].startMs - note.startMs)
             if duration < min(note.durationMs, cutShortMs) { continue }  // cut too short to read: the next note takes over
-            let body = plain(clean(note.text))
+            let body = plain(clean(noControls(note.text)))
             // A prefix ending in a space stays with the first word (a no-break space, written as a space)
             let lead = pyStrip(prefix).isEmpty ? "" : clean(prefix)
             let join = !lead.isEmpty && !body.isEmpty && prefix.unicodeScalars.last.map { ws.contains($0) } == true
             var text = lead + (join ? String(nbsp) : "") + body
-            if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle,
+            let kept = plain(clean(noControls(label)))
+            if unchecked(note) && !kept.isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle,
                 // with no-break spaces so the label is never split across two lines
-                let kept = plain(clean(label)).replacingOccurrences(of: " ", with: "\u{00A0}")
-                text = pyStrip(text + " (" + kept + ")")
+                text = pyStrip(text + " (" + kept.replacingOccurrences(of: " ", with: "\u{00A0}") + ")")
             }
             var pl = pages(text)
             if join {
