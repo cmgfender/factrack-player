@@ -247,6 +247,9 @@ extension Factrack {
         return lines
     }
 
+    /// A note the next one cuts shorter than this is left out of subtitles (SPEC 8.1 step 5).
+    static let cutShortMs = 2000
+
     static func pages(_ text: String) -> [[String]] {
         let lines = wrap(text)
         if lines.count <= 1 { return lines.isEmpty ? [[""]] : [lines] }
@@ -290,7 +293,7 @@ extension Factrack {
         for (k, note) in notes.enumerated() {
             // A note ends where the next one starts (a copy that cut a scene can bring two notes closer than they last).
             let duration = k + 1 == notes.count ? note.durationMs : min(note.durationMs, notes[k + 1].startMs - note.startMs)
-            if duration <= 0 { continue }
+            if duration < min(note.durationMs, cutShortMs) { continue }  // cut too short to read: the next note takes over
             let body = plain(clean(note.text))
             var text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
             if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle
@@ -298,7 +301,7 @@ extension Factrack {
             }
             let pl = pages(text)
             for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: duration, pages: pl), pl) {
-                out.append((s, e, page))
+                if e > s { out.append((s, e, page)) }  // a page with no time on screen is left out
             }
         }
         return out
