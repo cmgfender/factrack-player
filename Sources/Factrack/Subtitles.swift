@@ -247,6 +247,9 @@ extension Factrack {
         return lines
     }
 
+    /// A note the next one cuts shorter than this is left out of subtitles (SPEC 8.1 step 5).
+    static let cutShortMs = 2000
+
     static func pages(_ text: String) -> [[String]] {
         let lines = wrap(text)
         if lines.count <= 1 { return lines.isEmpty ? [[""]] : [lines] }
@@ -256,6 +259,7 @@ extension Factrack {
             let cand = wrap(text, width: width)
             if cand.count == target { best = cand; break }
             if cand.count > target { break }
+            best = cand  // no even wrap yet: the narrowest with as many lines balances them, so no lone last word
         }
         return stride(from: 0, to: best.count, by: linesPerPage).map { Array(best[$0..<min($0 + linesPerPage, best.count)]) }
     }
@@ -285,15 +289,19 @@ extension Factrack {
 
     static func notePages(_ track: Track, prefix: String, label: String = uncheckedLabel) -> [(Int, Int, [String])] {
         var out: [(Int, Int, [String])] = []
-        for note in track.notes.sorted(by: byStartThenID) {
+        let notes = track.notes.sorted(by: byStartThenID)
+        for (k, note) in notes.enumerated() {
+            // A note ends where the next one starts (a copy that cut a scene can bring two notes closer than they last).
+            let duration = k + 1 == notes.count ? note.durationMs : min(note.durationMs, notes[k + 1].startMs - note.startMs)
+            if duration < min(note.durationMs, cutShortMs) { continue }  // cut too short to read: the next note takes over
             let body = plain(clean(note.text))
             var text = pyStrip(prefix).isEmpty ? body : clean(prefix + body)
             if unchecked(note) && !pyStrip(label).isEmpty {  // SPEC 8.1 step 2: say it's unchecked AI in the subtitle
                 text = clean(text + " (" + plain(clean(label)) + ")")
             }
             let pl = pages(text)
-            for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: note.durationMs, pages: pl), pl) {
-                out.append((s, e, page))
+            for ((s, e), page) in zip(splitDuration(start: note.startMs, duration: duration, pages: pl), pl) {
+                if e > s { out.append((s, e, page)) }  // a page with no time on screen is left out
             }
         }
         return out
@@ -324,7 +332,7 @@ extension Factrack {
             var t = active.filter(\.trivia).flatMap(\.lines)
             let d = active.filter { !$0.trivia }.flatMap(\.lines)
             if italic { t = t.map { "<i>\($0)</i>" } }
-            let body = (t + d).joined(separator: "\n")
+            let body = (d + t).joined(separator: "\n")  // the trivia last, at the bottom: it stays put while dialogue comes and goes
             if let last = slices.last, last.1 == a, last.2 == body {
                 slices[slices.count - 1].1 = b
             } else {
