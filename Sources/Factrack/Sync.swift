@@ -243,6 +243,7 @@ extension Factrack {
                 shift = 0; method = "scaled"
             }
             n.startMs = max(0, scaled(n.startMs, speed) + shift)
+            n.durationMs = max(1, scaled(n.durationMs, speed))
             n.sync = SyncInfo(method: method)
             kept.append(n)
         }
