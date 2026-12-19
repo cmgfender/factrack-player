@@ -89,8 +89,8 @@ extension Factrack {
     }
 
     /// Move a track to the cut being played when there's no dialogue to fit with (SPEC 6.7): pass the copy's
-    /// edition name, its running time, or both. Notes in scenes that cut doesn't have are hidden. When no other
-    /// cut is picked the track comes back as it is.
+    /// edition name, its running time, or both. Notes in scenes that cut doesn't have are hidden, and a note ends
+    /// where its scene does (hidden if under 2 s are left). When no other cut is picked the track comes back as it is.
     public static func toCut(_ track: Track, edition: String? = nil, durationMs: Int? = nil)
         -> (track: Track, stats: SyncStats) {
         var out = track
@@ -102,11 +102,24 @@ extension Factrack {
         var kept: [Note] = []
         var hidden: [String] = []
         for var n in track.notes.sorted(by: byStartThenID) {
-            guard let r = map.first(where: { $0[0] <= n.startMs && n.startMs < $0[1] }) else {
+            guard var k = map.firstIndex(where: { $0[0] <= n.startMs && n.startMs < $0[1] }) else {
                 hidden.append(n.id)
                 continue
             }
-            n.startMs += r[2]
+            // The note's scene ends where its range does, unless the next range carries straight on (same shift)
+            var end = map[k][1]
+            let shift = map[k][2]
+            while k + 1 < map.count && map[k + 1][0] == end && map[k + 1][2] == shift {
+                k += 1
+                end = map[k][1]
+            }
+            let room = end - n.startMs
+            if room < min(n.durationMs, cutShortMs) {  // the scene changes before it could be read
+                hidden.append(n.id)
+                continue
+            }
+            n.startMs += shift
+            n.durationMs = min(n.durationMs, room)
             n.sync = SyncInfo(method: "edition")
             kept.append(n)
         }
