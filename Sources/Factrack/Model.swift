@@ -335,6 +335,8 @@ public struct SyncStats: Codable, Equatable, Sendable {
     public var notes: Int
     /// Notes placed on their own dialogue line.
     public var anchored: Int
+    /// Distinct subtitle boundaries supporting a translated track, separate from text matches.
+    public var timingMatches: Int?
     /// Ids of notes hidden because their scene may be missing from this copy.
     public var hidden: [String]
     /// Playback speed relative to the reference copy (1, or about 0.959 / 1.043 for PAL releases).
@@ -346,7 +348,7 @@ public struct SyncStats: Codable, Equatable, Sendable {
         self.notes = notes; self.anchored = anchored; self.hidden = hidden; self.speed = speed; self.edition = edition
     }
 
-    enum CodingKeys: String, CodingKey { case notes, anchored, hidden, speed, edition }
+    enum CodingKeys: String, CodingKey { case notes, anchored, hidden, speed, edition, timingMatches = "timing_matches" }
 
     /// Tolerant: a server that couldn't read the file's subtitles may leave fields out (factrack-server before 0.3.2
     /// sent no `notes` count then). Missing stats must never cost a player the notes themselves.
@@ -354,6 +356,7 @@ public struct SyncStats: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         notes = try c.decodeIfPresent(Int.self, forKey: .notes) ?? 0
         anchored = try c.decodeIfPresent(Int.self, forKey: .anchored) ?? 0
+        timingMatches = try? c.decodeIfPresent(Int.self, forKey: .timingMatches)
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
         edition = try? c.decodeIfPresent(String.self, forKey: .edition)

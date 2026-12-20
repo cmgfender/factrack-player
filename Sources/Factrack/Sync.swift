@@ -135,6 +135,61 @@ extension Factrack {
 
     static func scaled(_ ms: Int, _ speed: Double) -> Int { Int(Double(ms) * speed) }
 
+    /// A translated track can share cue boundaries even when no dialogue text matches.
+    /// Require a unique, well-supported clock across the title before applying any change.
+    private struct ClockFit {
+        let speed: Double
+        let shift: Int
+        let offsets: [Int: Int]
+        let support: Int
+    }
+
+    private static func timingFit(_ notes: [Note], _ cues: [Cue]) -> ClockFit? {
+        let primary = Set(notes.compactMap { $0.anchor?.cueStartMs }.filter { (0...9_007_199_254_740_991).contains($0) })
+        guard primary.count >= 3 else { return nil }
+        var refs = primary
+        for n in notes {
+            for line in n.anchor?.near ?? [] {
+                if let t = line.cueStartMs, (0...9_007_199_254_740_991).contains(t) { refs.insert(t) }
+            }
+        }
+        guard refs.count >= 8 else { return nil }
+        let starts = Set(cues.compactMap { c -> Int? in
+            guard (0...9_007_199_254_740_991).contains(c.startMs),
+                  !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return c.startMs
+        }).sorted()
+        guard starts.count >= 8 else { return nil }
+
+        func score(_ speed: Double) -> ClockFit {
+            var hits: [Int: Int] = [:]
+            for ref in refs {
+                let expected = scaled(ref, speed)
+                var low = 0, high = starts.count
+                while low < high {
+                    let mid = (low + high) / 2
+                    if starts[mid] < expected { low = mid + 1 } else { high = mid }
+                }
+                var at = starts[min(low, starts.count - 1)]
+                if low > 0 && abs(starts[low - 1] - expected) <= abs(at - expected) { at = starts[low - 1] }
+                if abs(at - expected) <= 1000 { hits[ref] = at - expected }
+            }
+            let shift = hits.isEmpty ? 0 : hits.values.sorted()[hits.count / 2]
+            let agreed = hits.filter { abs($0.value - shift) <= 150 }
+            let local = Set(agreed.map { scaled($0.key, speed) + $0.value })
+            return ClockFit(speed: speed, shift: shift, offsets: agreed, support: local.count)
+        }
+
+        let scores = speeds.map(score).sorted { $0.support > $1.support }
+        let best = scores[0]
+        guard best.support >= 8, best.support * 4 >= refs.count * 3, best.support >= 2 * scores[1].support else { return nil }
+        let spread = primary.intersection(best.offsets.keys)
+        guard spread.count >= 3, spread.count * 4 >= primary.count * 3 else { return nil }
+        let span = spread.max()! - spread.min()!
+        guard span >= 120_000, span * 5 >= (primary.max()! - primary.min()!) * 4 else { return nil }
+        return best
+    }
+
     /// Fit a compiled track to this copy using its own dialogue subtitles (from `parseSRT`).
     ///
     /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene.
@@ -144,6 +199,7 @@ extension Factrack {
         let notes = track.notes.sorted(by: byStartThenID)
         let groups = candidates(cues)
         var found: [Int: (ref: Int, at: Int)] = [:]
+        var shortHits = Set<Int>()
         var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
         var byNear = Set<Int>()  // notes matched by one of their near lines rather than their anchor
         var lastShift = 0  // the latest match's offset (copy time minus reference time), in note order
@@ -165,6 +221,7 @@ extension Factrack {
                     kinds.append(kind)
                     if case .one(let at) = kind {
                         found[i] = (refMs, at)
+                        if normalize(text).count < anywhereMinWords { shortHits.insert(i) }
                         lastShift = at - refMs
                         if j > 0 || !hasAnchor { byNear.insert(i) }
                         break
@@ -176,7 +233,21 @@ extension Factrack {
         }
 
         // Speed: the candidate under which neighbouring matched lines jump least often (a jump is an added or
-        // cut scene), then with the smallest overall spread. Without matches, the runtimes decide.
+        // cut scene), then with the smallest overall spread. A couple of names surviving a
+        // translation cannot establish that most of the other scenes have been cut.
+        let few = found.count <= 2 && found.count * 4 <= notes.count
+        var timing = few && !cues.isEmpty ? timingFit(notes, cues) : nil
+        if few && !found.isEmpty {
+            if let fit = timing, found.allSatisfy({ entry in
+                shortHits.contains(entry.key) || abs(entry.value.at - scaled(entry.value.ref, fit.speed) - fit.shift) <= agreeMs
+            }) {
+                found.removeAll()
+            } else if shortHits.count == found.count && absent.count * 2 >= notes.count {
+                found.removeAll()
+            } else {
+                timing = nil
+            }
+        }
         let speed: Double
         if !found.isEmpty {
             let order = found.keys.sorted()
@@ -187,10 +258,7 @@ extension Factrack {
             }
             speed = speeds.min { fit($0) < fit($1) }!
         } else {
-            let ref = track.reference?.runtimeMs
-            var ratio = 1.0
-            if let ref, ref != 0, let last = cues.last { ratio = Double(last.endMs) / Double(ref) }
-            speed = speeds.first { abs(ratio - $0) <= 0.01 } ?? 1.0
+            speed = timing?.speed ?? 1.0
         }
 
         var offsets: [Int: Int] = [:]
@@ -239,6 +307,9 @@ extension Factrack {
                     continue
                 }
                 method = "neighbour"
+            } else if let timing {
+                shift = n.anchor?.cueStartMs.flatMap { timing.offsets[$0] } ?? timing.shift
+                method = "timing"
             } else {
                 shift = 0; method = "scaled"
             }
@@ -254,8 +325,9 @@ extension Factrack {
             out.reference = ref
             out.editions = nil  // its maps start from the reference's clock, which these times no longer are on
         }
-        let stats = SyncStats(notes: kept.count, anchored: offsets.count, hidden: hidden,
+        var stats = SyncStats(notes: kept.count, anchored: offsets.count, hidden: hidden,
                               speed: (speed * 10000).rounded() / 10000)
+        stats.timingMatches = timing?.support
         return (out, stats)
     }
 }
