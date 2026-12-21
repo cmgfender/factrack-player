@@ -22,6 +22,14 @@ public enum MediaSessions {
         return ""
     }
 
+    private static func selectedMediaID(_ value: Any?) -> Int? {
+        guard let entries = value as? [[String: Any]], !entries.isEmpty else { return nil }
+        let selected = entries.filter { string($0["selected"]) == "1" }
+        let matches = entries.count == 1 && entries[0]["selected"] == nil ? entries : selected
+        guard matches.count == 1, let id = Int(string(matches[0]["id"])), id > 0 else { return nil }
+        return id
+    }
+
     /// Plex's /status/sessions (JSON). The server owner's own playback is user 1; Plex Home members and friends
     /// have other ids, so they come back with `mine` false.
     public static func plex(_ data: Data) -> [NowPlayingSession] {
@@ -48,7 +56,8 @@ public enum MediaSessions {
                 episode: type == "episode"
                     ? .init(show: m["grandparentTitle"] as? String, season: int(m["parentIndex"]), number: int(m["index"]))
                     : nil,
-                state: playState, positionMs: max(0, int(m["viewOffset"]) ?? 0), rate: 1)
+                state: playState, positionMs: max(0, int(m["viewOffset"]) ?? 0), rate: 1,
+                plexMediaID: selectedMediaID(m["Media"]))
         }
     }
 
@@ -83,19 +92,20 @@ public enum MediaSessions {
 /// the last report in between, so a position is taken to be as of the moment it changed (SPEC 10.1 `age_ms`).
 /// Without this, a follower would pull its clock back to the same position on every read.
 public final class SessionAges {
-    private var seen: [String: (item: String?, state: PlaybackState, positionMs: Int, at: Date)] = [:]
+    private var seen: [String: (item: String?, version: Int?, mediaID: Int?, state: PlaybackState, positionMs: Int, at: Date)] = [:]
 
     public init() {}
 
     /// The sessions with `ageMs` set: the time since each one's position last changed.
     public func update(_ sessions: [NowPlayingSession], now: Date = Date()) -> [NowPlayingSession] {
-        var fresh: [String: (item: String?, state: PlaybackState, positionMs: Int, at: Date)] = [:]
+        var fresh: [String: (item: String?, version: Int?, mediaID: Int?, state: PlaybackState, positionMs: Int, at: Date)] = [:]
         let out = sessions.map { s -> NowPlayingSession in
             var s = s
             let old = seen[s.id]
-            let at = (old != nil && old!.item == s.item && old!.state == s.state && old!.positionMs == s.positionMs)
+            let at = (old != nil && old!.item == s.item && old!.version == s.mediaVersion
+                      && old!.mediaID == s.plexMediaID && old!.state == s.state && old!.positionMs == s.positionMs)
                 ? old!.at : now
-            fresh[s.id] = (s.item, s.state, s.positionMs, at)
+            fresh[s.id] = (s.item, s.mediaVersion, s.plexMediaID, s.state, s.positionMs, at)
             s.ageMs = max(0, Int(now.timeIntervalSince(at) * 1000))
             return s
         }

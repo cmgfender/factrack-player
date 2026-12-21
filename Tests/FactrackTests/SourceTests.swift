@@ -44,3 +44,32 @@ final class SourceTests: XCTestCase {
         XCTAssertEqual(both, "both")
     }
 }
+
+
+extension SourceTests {
+    func testExplicitVersionOnBothRoutesAndSession() async throws {
+        let base = try XCTUnwrap(URL(string: "http://factrack.test:8642"))
+        let server = FactrackServer(base: base)
+        _ = try await server.notes(plexRatingKey: "7", source: .both, version: 1)
+        _ = try await server.notes(library: "plex", item: "7", version: 0)
+        _ = try await server.notes(plexRatingKey: "7")
+        var playing = WhatsPlaying(plexRatingKey: "7")
+        playing.mediaVersion = 2
+        _ = try await FactrackSession.load(playing, source: FactrackSource(mode: .server, server: base))
+        let urls = RecordingProtocol.lock.withLock { RecordingProtocol.seen }
+        XCTAssertEqual(urls.map(\.path), ["/api/v1/plex/7/notes", "/api/v1/media/plex/7/notes",
+                                          "/api/v1/plex/7/notes", "/api/v1/plex/7/notes"])
+        let versions = urls.map { url in
+            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "version" }?.value
+        }
+        XCTAssertEqual(versions, ["1", "0", nil, "2"])
+        do {
+            _ = try await server.notes(plexRatingKey: "7", version: -1)
+            XCTFail("Invalid selection must not make a first-copy request")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .badURL)
+        }
+        XCTAssertEqual(RecordingProtocol.lock.withLock { RecordingProtocol.seen.count }, 4)
+    }
+}

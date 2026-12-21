@@ -61,3 +61,45 @@ final class MediaSessionsTests: XCTestCase {
         XCTAssertEqual(ages.update([paused], now: t0.addingTimeInterval(11))[0].ageMs, 0)
     }
 }
+
+
+extension MediaSessionsTests {
+    func testPlexMediaIDIsNotThePositionOfTheSessionRow() throws {
+        func decode(_ media: String) throws -> NowPlayingSession {
+            let json = """
+            {"MediaContainer":{"Metadata":[{"ratingKey":"7","type":"movie","sessionKey":"a",
+             "Player":{"state":"playing"},"Media":\(media)}]}}
+            """
+            return try XCTUnwrap(MediaSessions.plex(Data(json.utf8)).first)
+        }
+        let a = try decode(#"[{"id":"91"}]"#)
+        XCTAssertEqual(a.plexMediaID, 91)
+        XCTAssertNil(a.mediaVersion)
+        let b = try decode(#"[{"id":91},{"id":102,"selected":true}]"#)
+        XCTAssertEqual(b.plexMediaID, 102)
+        XCTAssertNil(try decode(#"[{"id":91},{"id":102}]"#).plexMediaID)
+        XCTAssertNil(try decode(#"[{"id":91,"selected":false}]"#).plexMediaID)
+        XCTAssertNil(try decode(#"[{"id":91,"selected":1},{"id":102,"selected":"1"}]"#).plexMediaID)
+        let t = Date()
+        let ages = SessionAges()
+        _ = ages.update([a], now: t)
+        XCTAssertEqual(ages.update([a], now: t.addingTimeInterval(5))[0].ageMs, 5000)
+        XCTAssertEqual(ages.update([b], now: t.addingTimeInterval(6))[0].ageMs, 0)
+    }
+
+    func testPairedSessionVersionRoundTripAndOlderServer() throws {
+        func session(_ value: String) throws -> NowPlayingSession {
+            let json = """
+            {"id":"s","library":"plex","item":"7","position_ms":123\(value)}
+            """
+            return try JSONDecoder().decode(NowPlayingSession.self, from: Data(json.utf8))
+        }
+        let scoped = try session(#","media_version":1"#)
+        XCTAssertEqual(scoped.mediaVersion, 1)
+        XCTAssertEqual(try session(#","media_version":0"#).mediaVersion, 0)
+        XCTAssertNil(try session("").mediaVersion)
+        XCTAssertNil(try session(#","media_version":-1"#).mediaVersion)
+        let data = try JSONEncoder().encode(scoped)
+        XCTAssertEqual(try JSONDecoder().decode(NowPlayingSession.self, from: data), scoped)
+    }
+}
