@@ -19,23 +19,25 @@ extension Factrack {
         var seen = Set<String>()
         var extra = other.notes.filter { !have.contains($0.id) && seen.insert($0.id).inserted }
         if !extra.isEmpty, own.reference?.runtimeMs != other.reference?.runtimeMs {
-            if cues.isEmpty {
+            if !cues.contains(where: isPlayable) {
                 extra = []
             } else {
                 let before = Dictionary(extra.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
                 let t = Track(title: other.title, ids: other.ids, episode: other.episode, reference: other.reference, notes: extra)
                 let result = sync(t, cues: cues)
-                let speed = speeds.first { abs($0 - result.stats.speed) < 0.0001 } ?? 1
-                let scale = result.stats.timingMatches == nil ? 1.0 : speed
+                // Another fit reads these anchors. Move every line onto the same clock as the note, including when
+                // matching words (rather than timestamps) identified the speed.
+                let scale = speeds.min { abs($0 - result.stats.speed) < abs($1 - result.stats.speed) }!
                 extra = result.track.notes.map { fitted in
                     var n = fitted
                     n.sync = nil
                     let moved = n.startMs - scaled(before[n.id] ?? n.startMs, scale)
-                    if let at = n.anchor?.cueStartMs { n.anchor!.cueStartMs = max(0, scaled(at, scale) + moved) }
+                    func move(_ at: Int) -> Int { max(0, (isCueTime(at) ? scaled(at, scale) : at) + moved) }
+                    if let at = n.anchor?.cueStartMs { n.anchor!.cueStartMs = move(at) }
                     if let near = n.anchor?.near {
                         n.anchor!.near = near.map { line in
                             var l = line
-                            if let at = l.cueStartMs { l.cueStartMs = max(0, scaled(at, scale) + moved) }
+                            if let at = l.cueStartMs { l.cueStartMs = move(at) }
                             return l
                         }
                     }
@@ -56,6 +58,7 @@ extension Factrack {
     public static func mergeAll(_ bundles: [TitleBundle?], cues: [Cue] = []) -> TitleBundle? {
         let all = bundles.compactMap { $0 }
         guard let first = all.first else { return nil }
+        let cues = fittingCues(cues)
         if cues.isEmpty || all.allSatisfy({ $0.reference?.runtimeMs == first.reference?.runtimeMs }) {
             return all.dropFirst().reduce(first) { mergeBundles($0, $1, cues: cues) ?? $0 }
         }
@@ -63,7 +66,7 @@ extension Factrack {
         base.notes = []; base.official = []
         base.editions = nil  // its maps start from the first source's clock, which the merged times are not on
         var ref = base.reference ?? Reference()
-        ref.runtimeMs = cues.last!.endMs
+        ref.runtimeMs = cues.map(\.endMs).max()!
         base.reference = ref
         let merged = all.reduce(base) { mergeBundles($0, $1, cues: cues) ?? $0 }
         return merged.notes.isEmpty ? first : merged

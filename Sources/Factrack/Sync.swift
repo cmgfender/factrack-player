@@ -80,51 +80,80 @@ extension Factrack {
     static let wrongRatio = 4  // ... or this many times further off than the neighbours are from each other
     static let nearMinWords = 2  // a one-word near line ("No!") is said all through a film: never tried
     static let anywhereMinWords = 3  // a line looked for in the whole copy needs this many words
+    static let enoughNotes = 8  // with this many notes to go by, one or two matches among many absences are chance
+    static let longOdds = 20  // a clock with this many times more subtitles behind it outweighs a line that disagrees
+    static let cueToleranceMs = 150
+    static let maxLeadMs = 1000
+    static let maxStartsPerRef = 8
+    static let wideLeadMs = 60_000  // a release may open with other logos: look this far when the words say next to nothing
     /// Same speed; film shown at PAL 25 fps; PAL slowed to film.
     static let speeds: [Double] = [1.0, 24000.0 / 25025.0, 25025.0 / 24000.0]
 
-    /// Each cue (and each back-to-back pair) with its start and its words, normalized once here: matching
-    /// compares every note's lines with up to the whole copy, a few times over.
-    static func candidates(_ cues: [Cue]) -> [[(Int, [String])]] {
-        let singles = cues.map { ($0.startMs, normalize($0.text)) }
-        var pairs: [(Int, [String])] = []
-        if cues.count > 1 {
-            for i in 0..<(cues.count - 1) where cues[i + 1].startMs - cues[i].endMs <= joinGapMs {
-                pairs.append((cues[i].startMs, normalize(cues[i].text + " " + cues[i + 1].text)))
+    /// The copy's lines, indexed by word: every line is read once, and a line is compared only with those that could
+    /// say the same thing (two lines of 3 words or more need at least 3 in common, shorter ones have to be the same).
+    /// Comparing every line with every cue took seconds on a film in another language.
+    final class Lines {
+        private let source: () -> [(start: Int, text: String)]
+        private lazy var lines: [(start: Int, words: [String])] = source().map { ($0.start, Factrack.normalize($0.text)) }
+
+        /// word -> line numbers, once per time it's said; a whole short line (with a space in front) -> line numbers
+        private lazy var index: [String: [Int]] = {
+            var out: [String: [Int]] = [:]
+            for (i, line) in lines.enumerated() {
+                for key in line.words.count < 3 ? [" " + line.words.joined(separator: " ")] : line.words {
+                    out[key, default: []].append(i)
+                }
             }
+            return out
+        }()
+
+        init(_ source: @escaping () -> [(start: Int, text: String)]) { self.source = source }
+
+        /// The start of every line that says the same thing as `words`, in no set order.
+        func saying(_ words: [String]) -> [Int] {
+            if words.isEmpty { return [] }
+            if words.count < 3 {
+                return (index[" " + words.joined(separator: " ")] ?? []).map { lines[$0].start }
+            }
+            var out: [Int] = []
+            var counts: [Int: Int] = [:]
+            for w in Set(words) {
+                for i in index[w] ?? [] {
+                    let n = (counts[i] ?? 0) + 1
+                    counts[i] = n
+                    if n == 3 && Factrack.similar(words: words, lines[i].words) { out.append(lines[i].start) }
+                }
+            }
+            return out
         }
-        return [singles, pairs]
     }
 
     enum Found: Equatable { case one(Int), many, none }
 
-    /// Where this copy says `text`, within 15 minutes of `expected` (anywhere when nil): single cues first, then
-    /// joined pairs.
-    /// A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`.
-    /// A nil `expected` looks anywhere in the copy.
-    static func match(_ text: String, expected: Int?, groups: [[(Int, [String])]]) -> Found {
-        let words = normalize(text)
-        if words.isEmpty { return .none }  // similar() matches nothing to an empty line
+    /// Where this copy says `words`, within 15 minutes of `expected` (anywhere when nil): single cues first, then
+    /// joined pairs. A line said in several places ("Zihuatanejo.") can't pin a moment: `.many`. Cues that all start
+    /// within `agreeMs` are one place, the first of them: a line split over two cues, or a file that has every cue
+    /// twice.
+    static func match(_ words: [String], expected: Int?, groups: [Lines]) -> Found {
         for group in groups {
-            var hits = Set<Int>()
-            for (start, line) in group where (expected.map { abs(start - $0) <= windowMs } ?? true) && similar(words: words, line) {
-                hits.insert(start)
-            }
-            if hits.count == 1 { return .one(hits.first!) }
-            if !hits.isEmpty { return .many }
+            let hits = group.saying(words).filter { start in expected.map { abs(start - $0) <= windowMs } ?? true }
+            guard let first = hits.min(), let last = hits.max() else { continue }
+            return last - first > agreeMs ? .many : .one(first)
         }
         return .none
     }
 
-    static func anchors(_ note: Note) -> [(String, Int)] {
-        var out: [(String, Int)] = []
-        if let a = note.anchor {
-            out.append((a.text, a.cueStartMs ?? note.startMs))
-            for x in a.near ?? [] {
-                if let ms = x.cueStartMs, normalize(x.text).count >= nearMinWords { out.append((x.text, ms)) }
-            }
+    /// A time a cue or an anchor line can carry: from 0 up, small enough to scale exactly in every client.
+    static func isCueTime(_ ms: Int) -> Bool { (0...9_007_199_254_740_991).contains(ms) }
+
+    /// The note's anchor line, then the lines around it, each with its time in the reference.
+    static func anchors(_ note: Note) -> [(text: String, ref: Int)] {
+        guard let a = note.anchor else { return [] }
+        var out = [(text: a.text, ref: a.cueStartMs.flatMap { isCueTime($0) ? $0 : nil } ?? note.startMs)]
+        for x in a.near ?? [] {
+            if let ms = x.cueStartMs, isCueTime(ms), normalize(x.text).count >= nearMinWords { out.append((x.text, ms)) }
         }
-        return out.filter { !$0.0.isEmpty }
+        return out.filter { !$0.text.isEmpty }
     }
 
     /// Python-style floor division.
@@ -135,134 +164,344 @@ extension Factrack {
 
     static func scaled(_ ms: Int, _ speed: Double) -> Int { Int(Double(ms) * speed) }
 
-    /// A translated track can share cue boundaries even when no dialogue text matches.
-    /// Require a unique, well-supported clock across the title before applying any change.
-    private struct ClockFit {
+    /// The first index of `0..<count` for which `reached` is true, when it is false up to there and true after.
+    private static func firstIndex(_ count: Int, where reached: (Int) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if reached(mid) { high = mid } else { low = mid + 1 }
+        }
+        return low
+    }
+
+    // What Python's str.strip() calls blank, so every client drops the same cues.
+    private static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { c in
+            switch c.value {
+            case 0x09...0x0D, 0x1C...0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    static func isPlayable(_ c: Cue) -> Bool {
+        isCueTime(c.startMs) && isCueTime(c.endMs) && c.endMs > c.startMs && !isBlank(c.text)
+    }
+
+    /// The cues a fit reads: playable dialogue only, in stable time order. Parser output stays in file order.
+    public static func fittingCues(_ cues: [Cue]) -> [Cue] {
+        cues.filter(isPlayable).enumerated()
+            .sorted { ($0.element.startMs, $0.offset) < ($1.element.startMs, $1.offset) }
+            .map(\.element)
+    }
+
+    /// Resolve competing fragments only if they form one complete, consecutive line in the whole film.
+    private static func oneSplitLine(_ text: String, _ cues: [Cue], _ singles: Lines) -> Int? {
+        let words = normalize(text)
+        guard words.count >= 6, Set(words).count >= 4 else { return nil }
+        let hits = singles.saying(words).sorted()
+        guard !hits.isEmpty, hits.count <= 3, Set(hits).count == hits.count else { return nil }
+        let i = firstIndex(cues.count) { cues[$0].startMs >= hits[0] }
+        let runs: [ArraySlice<Cue>]
+        if hits.count == 1 {
+            // A one- or two-word fragment does not count as a match by itself.
+            runs = [cues[max(0, i - 1)..<min(cues.count, i + 1)], cues[i..<min(cues.count, i + 2)]]
+        } else {
+            let run = cues[i..<min(cues.count, i + hits.count)]
+            guard run.map(\.startMs) == hits else { return nil }
+            runs = [run]
+        }
+        var complete: [Int] = []
+        for run in runs {
+            guard let first = run.first, let last = run.last, last.startMs - first.startMs <= wrongLineMs,
+                  zip(run, run.dropFirst()).allSatisfy({ (0...joinGapMs).contains($1.startMs - $0.endMs) }) else { continue }
+            let fragments = run.map { normalize($0.text) }
+            if Set(fragments).count > 1 && fragments.flatMap({ $0 }) == words { complete.append(first.startMs) }
+        }
+        return complete.count == 1 ? complete[0] : nil
+    }
+
+    // MARK: - The subtitle clock
+
+    private typealias Vote = (delta: Int, ref: Int)
+
+    private struct Clock {
+        var shift = 0
+        var agreed: [Int: Int] = [:]  // reference time -> offset
+    }
+
+    private struct Timing {
         let speed: Double
         let shift: Int
-        let offsets: [Int: Int]
-        let support: Int
+        let agreed: [Int: Int]
+        var count: Int { agreed.count }
     }
 
-    private static func timingFit(_ notes: [Note], _ cues: [Cue]) -> ClockFit? {
-        let primary = Set(notes.compactMap { $0.anchor?.cueStartMs }.filter { (0...9_007_199_254_740_991).contains($0) })
-        guard primary.count >= 3 else { return nil }
-        var refs = primary
-        for n in notes {
-            for line in n.anchor?.near ?? [] {
-                if let t = line.cueStartMs, (0...9_007_199_254_740_991).contains(t) { refs.insert(t) }
+    /// From sorted votes, the subtitle lead-in most references share.
+    private static func clockAlignment(_ speed: Double, _ votes: [Vote]) -> Clock {
+        if votes.isEmpty { return Clock() }
+        // Slide a 300 ms window over the offsets, counting each reference once. Prefer the tighter group on a tie.
+        var counts: [Int: Int] = [:]
+        var left = 0, center = 0
+        var best = (count: 0, width: 0)
+        for v in votes {
+            counts[v.ref, default: 0] += 1
+            while v.delta - votes[left].delta > 2 * cueToleranceMs {
+                let old = votes[left].ref
+                counts[old] = counts[old]! == 1 ? nil : counts[old]! - 1
+                left += 1
+            }
+            let low = votes[left].delta
+            let group = (count: counts.count, width: low - v.delta)
+            if group > best {
+                best = group
+                center = floorDiv(low + v.delta, 2)
             }
         }
-        guard refs.count >= 8 else { return nil }
-        let starts = Set(cues.compactMap { c -> Int? in
-            guard (0...9_007_199_254_740_991).contains(c.startMs),
-                  !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            return c.startMs
-        }).sorted()
-        guard starts.count >= 8 else { return nil }
+        func nearest(_ target: Int) -> [Int: (distance: Int, delta: Int)] {
+            var hits: [Int: (distance: Int, delta: Int)] = [:]
+            var k = firstIndex(votes.count) { votes[$0].delta >= target - cueToleranceMs }
+            while k < votes.count, votes[k].delta <= target + cueToleranceMs {
+                let hit = (distance: abs(votes[k].delta - target), delta: votes[k].delta)
+                if hits[votes[k].ref].map({ hit < $0 }) ?? true { hits[votes[k].ref] = hit }
+                k += 1
+            }
+            return hits
+        }
 
-        func score(_ speed: Double) -> ClockFit {
-            var hits: [Int: Int] = [:]
+        // Match again around the median so closely spaced lines keep their own cues. If two references claim one
+        // cue, give it to the closest one.
+        let rough = nearest(center).values.map(\.delta).sorted()
+        let shift = rough[rough.count / 2]
+        var aligned: [Int: (distance: Int, ref: Int, delta: Int)] = [:]
+        for (ref, hit) in nearest(shift) {
+            let at = scaled(ref, speed) + hit.delta
+            let claim = (distance: hit.distance, ref: ref, delta: hit.delta)
+            if aligned[at].map({ claim < $0 }) ?? true { aligned[at] = claim }
+        }
+        return Clock(shift: shift, agreed: Dictionary(uniqueKeysWithValues: aligned.values.map { ($0.ref, $0.delta) }))
+    }
+
+    /// Translated dialogue can keep the same cue boundaries. Require a clear, widely supported clock before changing
+    /// speed or applying a small offset. Never infer speed from end credits.
+    private static func timingFit(_ notes: [Note], _ cues: [Cue], maxLead: Int = maxLeadMs) -> Timing? {
+        let primary = Set(notes.compactMap { $0.anchor?.cueStartMs }.filter(isCueTime)).sorted()
+        let refs = Set(primary).union(notes.flatMap { $0.anchor?.near ?? [] }.compactMap(\.cueStartMs).filter(isCueTime))
+        let starts = Set(cues.map(\.startMs)).sorted()
+        guard refs.count >= 8, starts.count >= 8 else { return nil }
+        var rows: [(count: Int, speed: Double, clock: Clock, rival: Int)] = []
+        for speed in speeds {
+            // The nearest cue before correcting the lead-in may belong to a different line. Consider all plausible
+            // starts, but bound the work for unusually dense feeds.
+            var votes: [Vote] = []
             for ref in refs {
-                let expected = scaled(ref, speed)
-                var low = 0, high = starts.count
-                while low < high {
-                    let mid = (low + high) / 2
-                    if starts[mid] < expected { low = mid + 1 } else { high = mid }
+                let base = scaled(ref, speed)
+                let low = firstIndex(starts.count) { starts[$0] >= base - maxLead }
+                let high = firstIndex(starts.count) { starts[$0] > base + maxLead }
+                if high - low <= maxStartsPerRef * (maxLead / maxLeadMs) {
+                    for j in low..<high { votes.append((starts[j] - base, ref)) }
                 }
-                var at = starts[min(low, starts.count - 1)]
-                if low > 0 && abs(starts[low - 1] - expected) <= abs(at - expected) { at = starts[low - 1] }
-                if abs(at - expected) <= 1000 { hits[ref] = at - expected }
             }
-            let shift = hits.isEmpty ? 0 : hits.values.sorted()[hits.count / 2]
-            let agreed = hits.filter { abs($0.value - shift) <= 150 }
-            let local = Set(agreed.map { scaled($0.key, speed) + $0.value })
-            return ClockFit(speed: speed, shift: shift, offsets: agreed, support: local.count)
+            votes.sort { $0 < $1 }
+            let clock = clockAlignment(speed, votes)
+            let rival = clockAlignment(speed, votes.filter { abs($0.delta - clock.shift) > cueToleranceMs })
+            rows.append((clock.agreed.count, speed, clock, rival.agreed.count))
         }
-
-        let scores = speeds.map(score).sorted { $0.support > $1.support }
-        let best = scores[0]
-        guard best.support >= 8, best.support * 4 >= refs.count * 3, best.support >= 2 * scores[1].support else { return nil }
-        let spread = primary.intersection(best.offsets.keys)
+        // The best supported speed; the earlier of `speeds` on a tie
+        var top = 0
+        for k in rows.indices where rows[k].count > rows[top].count { top = k }
+        let best = rows.remove(at: top)
+        let agreed = best.clock.agreed
+        guard best.count >= 8, best.count * 4 >= refs.count * 3,
+              best.count >= 2 * max(best.rival, rows.map(\.count).max()!) else { return nil }
+        let spread = primary.filter { agreed[$0] != nil }
         guard spread.count >= 3, spread.count * 4 >= primary.count * 3 else { return nil }
-        let span = spread.max()! - spread.min()!
-        guard span >= 120_000, span * 5 >= (primary.max()! - primary.min()!) * 4 else { return nil }
-        return best
+        let span = spread.last! - spread.first!
+        // A partial feed or a changed cut cannot establish the missing end
+        guard span >= 120_000, span * 5 >= (primary.last! - primary.first!) * 4 else { return nil }
+        // One chance match at the far end of an edit can pass the span test. Check at least half the primary lines in
+        // each outer quarter when there are enough to tell a changed scene from one missing line.
+        let quarter = (primary.count + 3) / 4
+        if quarter >= 3 {
+            for edge in [primary.prefix(quarter), primary.suffix(quarter)]
+            where edge.filter({ agreed[$0] != nil }).count * 2 < quarter { return nil }
+        }
+        return Timing(speed: best.speed, shift: best.clock.shift, agreed: agreed)
     }
+
+    // MARK: - Checking the matches
+
+    private typealias Hit = (ref: Int, at: Int)
+
+    /// Do the two matches before note `i` and the two after it share one shift? Then no time was lost between them:
+    /// the scene is there and only its words are missing (a foreign language the subtitles leave untranslated).
+    private static func nothingCut(_ i: Int, _ matched: [Int], _ offsets: [Int: Int]) -> Bool {
+        let k = firstIndex(matched.count) { matched[$0] >= i }
+        guard k >= 2, k <= matched.count - 2 else { return false }
+        let near = matched[(k - 2)..<(k + 2)].map { offsets[$0]! }
+        return near.max()! - near.min()! <= agreeMs
+    }
+
+    /// Matches found only by looking through the whole copy that the matches around them don't bear out: a line said
+    /// again elsewhere, or (while a stream arrives) an early copy of a line whose own scene is still to come.
+    private static func strays(_ found: [Int: Hit], _ anywhere: Set<Int>) -> Set<Int> {
+        let order = found.keys.sorted()
+        guard order.count >= 2 else { return [] }
+        let usual = order.filter { !anywhere.contains($0) }
+        var out = Set<Int>()
+        for (k, i) in order.enumerated() where anywhere.contains(i) {
+            let me = found[i]!
+            // The next match on either side that isn't this same line has to run at about the same offset
+            let sides = [order[..<k].last { found[$0]! != me }, order[(k + 1)...].first { found[$0]! != me }].compactMap { $0 }
+            let borneOut = sides.contains { j in
+                let side = found[j]!
+                return speeds.contains { sp in
+                    abs((me.at - scaled(me.ref, sp)) - (side.at - scaled(side.ref, sp))) <= wrongLineMs
+                }
+            }
+            if !borneOut {
+                out.insert(i)
+                continue
+            }
+            // and most of the three ordinary matches on each side have to come in the same order in both
+            let p = firstIndex(usual.count) { usual[$0] >= i }
+            let near = usual[max(0, p - 3)..<min(usual.count, p + 3)]
+            let crossed = near.filter { j in
+                let other = found[j]!
+                return abs(other.at - me.at) > wrongLineMs && (other.ref - me.ref).signum() * (other.at - me.at).signum() < 0
+            }
+            if 2 * crossed.count > near.count { out.insert(i) }
+        }
+        return out
+    }
+
+    // MARK: - Fitting
 
     /// Fit a compiled track to this copy using its own dialogue subtitles (from `parseSRT`).
     ///
-    /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene.
-    public static func sync(_ track: Track, cues: [Cue]) -> (track: Track, stats: SyncStats) {
-        let cues = cues.filter { $0.startMs >= 0 && $0.endMs >= 0 }  // cues that aren't cues fit nothing
+    /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene. When the dialogue
+    /// says nothing (another language, say), a cut named by `edition` or picked out by `durationMs` still moves the
+    /// notes, as `toCut` does.
+    public static func sync(_ track: Track, cues dialogue: [Cue], edition: String? = nil, durationMs: Int? = nil)
+        -> (track: Track, stats: SyncStats) {
+        let cues = fittingCues(dialogue)
         var out = track
         let notes = track.notes.sorted(by: byStartThenID)
-        let groups = candidates(cues)
-        var found: [Int: (ref: Int, at: Int)] = [:]
-        var shortHits = Set<Int>()
+        let singles = Lines { cues.map { ($0.startMs, $0.text) } }
+        let pairs = Lines {
+            zip(cues, cues.dropFirst()).filter { $1.startMs - $0.endMs <= joinGapMs }
+                .map { ($0.startMs, $0.text + " " + $1.text) }
+        }
+        let groups = [singles, pairs]
+        var found: [Int: Hit] = [:]
         var absent = Set<Int>()  // notes with near lines, none of which this copy has: their scene was cut
         var byNear = Set<Int>()  // notes matched by one of their near lines rather than their anchor
+        var shortHits = Set<Int>()  // notes matched only by a line of one or two words
+        var anywhere = Set<Int>()  // notes matched only by looking through the whole copy
+        var ambiguous: [Int: [(text: String, ref: Int)]] = [:]  // a note's lines this copy says in several places
         var lastShift = 0  // the latest match's offset (copy time minus reference time), in note order
         for (i, n) in notes.enumerated() {
             let hasAnchor = !(n.anchor?.text.isEmpty ?? true)
-            let lines = anchors(n)  // the anchor line, then the lines around it
+            let lines = anchors(n)
+            let words = lines.map { normalize($0.text) }
             // Look where the reference has each line; if none is there, where the copy has been running so far;
             // then anywhere in the copy, for lines of 3 words or more. A copy that has lost more than the search
             // window (a theatrical cut of a long director's cut) still finds its lines.
-            var kinds: [Found] = []
+            var none = 0
             for shift in (lastShift != 0 ? [0, lastShift, nil] : [0, nil]) as [Int?] {
-                kinds = []
-                for (j, (text, refMs)) in lines.enumerated() {
-                    if shift == nil && normalize(text).count < anywhereMinWords {
-                        kinds.append(.none)
+                none = 0
+                for (j, line) in lines.enumerated() {
+                    if shift == nil && words[j].count < anywhereMinWords {
+                        none += 1
                         continue
                     }
-                    let kind = match(text, expected: shift.map { refMs + $0 }, groups: groups)
-                    kinds.append(kind)
-                    if case .one(let at) = kind {
-                        found[i] = (refMs, at)
-                        if normalize(text).count < anywhereMinWords { shortHits.insert(i) }
-                        lastShift = at - refMs
-                        if j > 0 || !hasAnchor { byNear.insert(i) }
-                        break
+                    var kind = match(words[j], expected: shift.map { line.ref + $0 }, groups: groups)
+                    // With just one fact, a small fragment of a nearby sentence has no independent evidence. Require
+                    // most of that line or an exact split.
+                    if case .one(let at) = kind, notes.count == 1, j > 0 || !hasAnchor, words[j].count >= 6 {
+                        let cue = normalize(cues[firstIndex(cues.count) { cues[$0].startMs >= at }].text)
+                        if similar(words: words[j], cue) && 3 * cue.count <= 2 * words[j].count { kind = .many }
                     }
+                    switch kind {
+                    case .one(let at):
+                        found[i] = (line.ref, at)
+                        if shift == nil { anywhere.insert(i) }
+                        if words[j].count < anywhereMinWords { shortHits.insert(i) }
+                        lastShift = at - line.ref
+                        if j > 0 || !hasAnchor { byNear.insert(i) }
+                    case .many:
+                        if found.isEmpty { ambiguous[i, default: []].append(line) }
+                    case .none:
+                        none += 1
+                    }
+                    if found[i] != nil { break }
                 }
-                if found[i] != nil || !kinds.allSatisfy({ $0 == .none }) { break }
+                if found[i] != nil || none != lines.count { break }
             }
-            if lines.count > 1 && found[i] == nil && kinds.allSatisfy({ $0 == .none }) { absent.insert(i) }
+            if lines.count > 1 && found[i] == nil && none == lines.count { absent.insert(i) }
+        }
+        for i in strays(found, anywhere) {
+            found[i] = nil
+            shortHits.remove(i)
         }
 
         // Speed: the candidate under which neighbouring matched lines jump least often (a jump is an added or
-        // cut scene), then with the smallest overall spread. A couple of names surviving a
-        // translation cannot establish that most of the other scenes have been cut.
+        // cut scene), then with the smallest overall spread. Without text matches, use only corroborated cue timings.
+        func fit(_ k: Int) -> (jumps: Int, spread: Int, speed: Int) {
+            let offs = found.keys.sorted().map { found[$0]!.at - scaled(found[$0]!.ref, speeds[k]) }
+            let jumps = zip(offs, offs.dropFirst()).filter { abs($0 - $1) > agreeMs }.count
+            return (jumps, offs.max()! - offs.min()!, k)
+        }
+        // A translation may preserve a name or number but none of the surrounding dialogue. A couple of isolated hits
+        // cannot prove that nearly every other scene was cut.
         let few = found.count <= 2 && found.count * 4 <= notes.count
-        var timing = few && !cues.isEmpty ? timingFit(notes, cues) : nil
-        if few && !found.isEmpty {
-            if let fit = timing, found.allSatisfy({ entry in
-                shortHits.contains(entry.key) || abs(entry.value.at - scaled(entry.value.ref, fit.speed) - fit.shift) <= agreeMs
-            }) {
-                found.removeAll()
-            } else if shortHits.count == found.count && absent.count * 2 >= notes.count {
-                found.removeAll()
-            } else {
+        // A third isolated name is no stronger than the first two. When only short phrases survived translation,
+        // check the subtitle clock before guessing a cut.
+        let onlyShort = !found.isEmpty && shortHits.count == found.count
+        let uncertain = shortHits.union(absent)
+        var timing = !cues.isEmpty && (few || !uncertain.isEmpty) ? timingFit(notes, cues) : nil
+        if !cues.isEmpty && few && timing == nil { timing = timingFit(notes, cues, maxLead: wideLeadMs) }
+        if !found.isEmpty, let t = timing {
+            // Mixed-language copies can retain entire lines as well as names. Require every long line to agree,
+            // unless there are only one or two and the clock has `longOdds` times as many subtitles behind it. With
+            // substantial text evidence, also require a distinct aligned subtitle for each uncertain scene.
+            let conflicts = found.filter { abs($0.value.at - scaled($0.value.ref, t.speed) - t.shift) > agreeMs }.keys
+            let verified = uncertain.allSatisfy { i in notes[i].anchor?.cueStartMs.map { t.agreed[$0] != nil } ?? false }
+            let against = conflicts.filter { !shortHits.contains($0) }.count
+            if (against > 0 && (!few || against * longOdds > t.count))
+                || (!few && ((absent.isEmpty && conflicts.isEmpty) || !verified)) {
                 timing = nil
             }
         }
-        let speed: Double
-        if !found.isEmpty {
-            let order = found.keys.sorted()
-            func fit(_ sp: Double) -> (Int, Int, Int) {
-                let offs = order.map { found[$0]!.at - scaled(found[$0]!.ref, sp) }
-                let jumps = zip(offs, offs.dropFirst()).filter { abs($0 - $1) > agreeMs }.count
-                return (jumps, offs.max()! - offs.min()!, speeds.firstIndex(of: sp)!)
-            }
-            speed = speeds.min { fit($0) < fit($1) }!
-        } else {
-            speed = timing?.speed ?? 1.0
+        if !found.isEmpty && timing != nil {
+            found.removeAll()
+        } else if onlyShort && absent.count * 2 >= notes.count {
+            // Preserve a consistent group of short lines on a real alternate cut. Otherwise unrelated names can hide
+            // the rest of a partial translation.
+            if found.count < 3 || speeds.indices.map({ fit($0).spread }).min()! > agreeMs { found.removeAll() }
         }
+        if !found.isEmpty && timing == nil {
+            // Only the notes these cues reach say anything: a stream has the rest still to come.
+            let end = cues.map(\.endMs).max()!
+            let reached = notes.filter { $0.startMs <= end }.count  // the notes are in time order
+            if reached >= enoughNotes {
+                // Another film's subtitles, or a translation, share a line or two by chance.
+                let missing = absent.filter { $0 < reached }.count
+                if found.count <= 2 && found.count * 4 <= reached && missing * 2 >= reached { found.removeAll() }
+                // Fewer cues than the track has lines there: forced subtitles, or signs. A line they lack says
+                // nothing about the scene, and one or two they have are too few to go by.
+                let refs = Set(notes.flatMap { anchors($0).map(\.ref) }.filter { (cues[0].startMs...end).contains($0) })
+                if cues.count < refs.count {
+                    absent.removeAll()
+                    if found.count <= 2 { found.removeAll() }
+                }
+            }
+        }
+        let speed = found.isEmpty ? timing?.speed ?? 1.0 : speeds[speeds.indices.map(fit).min { $0 < $1 }!.speed]
 
-        var offsets: [Int: Int] = [:]
-        for (i, f) in found { offsets[i] = f.at - scaled(f.ref, speed) }
+        var offsets = found.mapValues { $0.at - scaled($0.ref, speed) }
         // A match far from both neighbours, while they (nearly) agree with each other, found the wrong copy of a
         // line: drop it, and the note borrows its neighbours' shift instead. Releases drift, so the neighbours may be
         // a couple of seconds apart: the match is wrong when it is further from both than wrongLineMs and than
@@ -285,14 +524,29 @@ extension Factrack {
         for i in wrong { offsets[i] = nil }
         let matched = offsets.keys.sorted()
         let uniform = !matched.isEmpty && (offsets.values.max()! - offsets.values.min()! <= agreeMs)
+        // Last resort for an otherwise unverified clock. Never override a good match, infer a speed or lend this
+        // shift to an unrelated scene.
+        if found.isEmpty && timing == nil {
+            for (i, lines) in ambiguous {
+                let shifts = lines.compactMap { line in oneSplitLine(line.text, cues, singles).map { $0 - line.ref } }
+                    .filter { abs($0) <= windowMs }
+                if let first = shifts.first, shifts.max()! - shifts.min()! <= agreeMs, notes[i].startMs + first >= 0 {
+                    offsets[i] = first
+                }
+            }
+        }
+        if !cues.isEmpty && offsets.isEmpty && timing == nil,
+           pickCut(track, edition: edition, durationMs: durationMs)?.map != nil {
+            return toCut(track, edition: edition, durationMs: durationMs)
+        }
         var kept: [Note] = []
         var hidden: [String] = []
         for (i, var n) in notes.enumerated() {
             let shift: Int, method: String
             if let o = offsets[i] {
                 shift = o; method = "anchor"
-            } else if !matched.isEmpty && absent.contains(i) {  // the copy has the scenes around it, not this one
-                hidden.append(n.id)
+            } else if !matched.isEmpty && absent.contains(i) && !nothingCut(i, matched, offsets) {
+                hidden.append(n.id)  // the copy has the scenes around it, but not a word of this one
                 continue
             } else if !matched.isEmpty {
                 let before = matched.last { $0 < i }
@@ -308,7 +562,7 @@ extension Factrack {
                 }
                 method = "neighbour"
             } else if let timing {
-                shift = n.anchor?.cueStartMs.flatMap { timing.offsets[$0] } ?? timing.shift
+                shift = n.anchor?.cueStartMs.flatMap { timing.agreed[$0] } ?? timing.shift
                 method = "timing"
             } else {
                 shift = 0; method = "scaled"
@@ -319,15 +573,15 @@ extension Factrack {
             kept.append(n)
         }
         out.notes = kept
-        if let last = cues.last {
+        if let end = cues.map(\.endMs).max() {
             var ref = out.reference ?? Reference()
-            ref.runtimeMs = last.endMs
+            ref.runtimeMs = end
             out.reference = ref
             out.editions = nil  // its maps start from the reference's clock, which these times no longer are on
         }
         var stats = SyncStats(notes: kept.count, anchored: offsets.count, hidden: hidden,
                               speed: (speed * 10000).rounded() / 10000)
-        stats.timingMatches = timing?.support
+        stats.timingMatches = timing?.count
         return (out, stats)
     }
 }
