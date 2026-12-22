@@ -33,6 +33,8 @@ public struct WhatsPlaying: Sendable {
     public var episode: Int?
     /// The Plex item's ratingKey, when the player plays from Plex (lets a Factrack server fit to that exact file).
     public var plexRatingKey: String?
+    /// The selected zero-based media version for servers that support it.
+    public var mediaVersion: Int?
     /// Where the file comes from, for a Factrack server that has the same library (SPEC 10): "plex", "jellyfin",
     /// "emby" or "files". With `libraryItem`, the server fits notes to that exact file.
     public var library: String?
@@ -135,11 +137,11 @@ public final class FactrackSession: @unchecked Sendable {
                 let exact: FactrackServer.PlexNotes?
                 if let key = what.plexRatingKey {
                     exact = try await server.notes(plexRatingKey: key, source: serverSource, set: set, level: level,
-                                                   lang: lang, categories: categories, spoilers: spoilers)
+                                                   lang: lang, categories: categories, spoilers: spoilers, version: what.mediaVersion)
                 } else if let library = what.library, let item = what.libraryItem {
                     exact = try await server.notes(library: library, item: item, source: serverSource, set: set,
                                                    level: level, lang: lang, categories: categories,
-                                                   spoilers: spoilers)
+                                                   spoilers: spoilers, version: what.mediaVersion)
                 } else {
                     exact = nil
                 }

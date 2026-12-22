@@ -24,15 +24,18 @@ extension Factrack {
             } else {
                 let before = Dictionary(extra.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
                 let t = Track(title: other.title, ids: other.ids, episode: other.episode, reference: other.reference, notes: extra)
-                extra = sync(t, cues: cues).track.notes.map { fitted in
+                let result = sync(t, cues: cues)
+                let speed = speeds.first { abs($0 - result.stats.speed) < 0.0001 } ?? 1
+                let scale = result.stats.timingMatches == nil ? 1.0 : speed
+                extra = result.track.notes.map { fitted in
                     var n = fitted
                     n.sync = nil
-                    let moved = n.startMs - (before[n.id] ?? n.startMs)
-                    if let at = n.anchor?.cueStartMs { n.anchor!.cueStartMs = max(0, at + moved) }
+                    let moved = n.startMs - scaled(before[n.id] ?? n.startMs, scale)
+                    if let at = n.anchor?.cueStartMs { n.anchor!.cueStartMs = max(0, scaled(at, scale) + moved) }
                     if let near = n.anchor?.near {
                         n.anchor!.near = near.map { line in
                             var l = line
-                            if let at = l.cueStartMs { l.cueStartMs = max(0, at + moved) }
+                            if let at = l.cueStartMs { l.cueStartMs = max(0, scaled(at, scale) + moved) }
                             return l
                         }
                     }

@@ -206,19 +206,25 @@ public struct NowPlayingSession: Codable, Equatable, Sendable, Identifiable {
     public var rate: Double?
     public var fitted: Bool?
     public var notesUrl: String?
+    /// A paired server can resolve the selected Plex copy against its library scan.
+    public var mediaVersion: Int?
+    /// Direct Plex sessions may carry just the selected Media object. Its id is not an array index.
+    public var plexMediaID: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, mine, player, library, item, key, title, episode, state, rate, fitted
         case positionMs = "position_ms", ageMs = "age_ms", notesUrl = "notes_url"
+        case mediaVersion = "media_version", plexMediaID = "plex_media_id"
     }
 
     public init(id: String, mine: Bool, player: Player? = nil, library: String? = nil, item: String? = nil,
                 key: String? = nil, title: String? = nil, episode: Episode? = nil, state: PlaybackState = .playing,
                 positionMs: Int = 0, ageMs: Int? = nil, rate: Double? = nil, fitted: Bool? = nil,
-                notesUrl: String? = nil) {
+                notesUrl: String? = nil, mediaVersion: Int? = nil, plexMediaID: Int? = nil) {
         self.id = id; self.mine = mine; self.player = player; self.library = library; self.item = item
         self.key = key; self.title = title; self.episode = episode; self.state = state; self.positionMs = positionMs
         self.ageMs = ageMs; self.rate = rate; self.fitted = fitted; self.notesUrl = notesUrl
+        self.mediaVersion = mediaVersion; self.plexMediaID = plexMediaID
     }
 
     public init(from decoder: Decoder) throws {
@@ -237,6 +243,8 @@ public struct NowPlayingSession: Codable, Equatable, Sendable, Identifiable {
         rate = try c.decodeIfPresent(Double.self, forKey: .rate)
         fitted = try c.decodeIfPresent(Bool.self, forKey: .fitted)
         notesUrl = try c.decodeIfPresent(String.self, forKey: .notesUrl)
+        mediaVersion = (try? c.decode(Int.self, forKey: .mediaVersion)).flatMap { $0 >= 0 ? $0 : nil }
+        plexMediaID = (try? c.decode(Int.self, forKey: .plexMediaID)).flatMap { $0 > 0 ? $0 : nil }
     }
 }
 

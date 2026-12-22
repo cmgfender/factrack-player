@@ -383,8 +383,9 @@ public struct PlexServer: Codable, Hashable, Sendable {
     }
 
     /// The file's own dialogue subtitles as text, for fitting a community track to this copy. Prefers `lang`.
-    public func dialogueSubtitles(for item: PlexItem, lang: String) async -> String? {
-        let streams = item.media?.first?.parts?.first?.streams ?? []
+    public func dialogueSubtitles(for item: PlexItem, lang: String, version: Int = 0) async -> String? {
+        guard let copies = item.media, copies.indices.contains(version) else { return nil }
+        let streams = copies[version].parts?.first?.streams ?? []
         let text = streams.filter { $0.isDialogue && ["srt", "subrip"].contains(($0.codec ?? "").lowercased()) }
         let langs = HLSSubtitleFeed.languageCodes(lang)
         let ordered = text.filter { langs.contains(($0.languageCode ?? "").lowercased()) }

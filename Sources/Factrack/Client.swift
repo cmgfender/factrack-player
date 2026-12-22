@@ -83,13 +83,14 @@ public struct FactrackServer: Sendable {
         }
     }
 
-    /// Notes for one Plex item, timed to that file. Nil when the server has no track for it.
+    /// Notes for one Plex item. With Factrack Server 0.4.23+, version is the zero-based Plex Media slot.
+    /// Omit it to use the first available file. A missing selection returns nil.
     /// `source` nil leaves the choice to the server's own setting (its owner's choice).
     public func notes(plexRatingKey: String, source: FactrackSource.Mode? = nil, set: Factrack.NoteSet = .official,
                       level: Factrack.Level = .medium, lang: String = Factrack.defaultLanguage,
-                      categories: [String]? = nil, spoilers: Bool = true) async throws -> PlexNotes? {
+                      categories: [String]? = nil, spoilers: Bool = true, version: Int? = nil) async throws -> PlexNotes? {
         try await itemNotes("api/v1/plex/\(plexRatingKey)/notes", source: source, set: set, level: level, lang: lang,
-                            categories: categories, spoilers: spoilers)
+                            categories: categories, spoilers: spoilers, version: version)
     }
 
     /// Notes for one item of a library this server also reads (SPEC 10): `library` is "plex", "jellyfin", "emby"
@@ -97,18 +98,22 @@ public struct FactrackServer: Sendable {
     public func notes(library: String, item: String, source: FactrackSource.Mode? = nil,
                       set: Factrack.NoteSet = .official, level: Factrack.Level = .medium,
                       lang: String = Factrack.defaultLanguage, categories: [String]? = nil,
-                      spoilers: Bool = true) async throws -> PlexNotes? {
+                      spoilers: Bool = true, version: Int? = nil) async throws -> PlexNotes? {
         try await itemNotes("api/v1/media/\(library)/\(item)/notes", source: source, set: set, level: level,
-                            lang: lang, categories: categories, spoilers: spoilers)
+                            lang: lang, categories: categories, spoilers: spoilers, version: version)
     }
 
     private func itemNotes(_ path: String, source: FactrackSource.Mode?, set: Factrack.NoteSet,
                            level: Factrack.Level, lang: String, categories: [String]?,
-                           spoilers: Bool) async throws -> PlexNotes? {
+                           spoilers: Bool, version: Int?) async throws -> PlexNotes? {
         var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "set", value: set.rawValue),
                             URLQueryItem(name: "level", value: level.rawValue),
                             URLQueryItem(name: "lang", value: lang)]
+        if let version {
+            guard version >= 0 else { throw URLError(.badURL) }
+            comps.queryItems!.append(URLQueryItem(name: "version", value: String(version)))
+        }
         if let source { comps.queryItems!.append(URLQueryItem(name: "source", value: source.rawValue)) }
         comps.queryItems! += Self.pickItems(categories: categories, spoilers: spoilers)
         let (data, resp) = try await session.data(from: comps.url!)
