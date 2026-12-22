@@ -184,7 +184,7 @@ public final class FactrackSession: @unchecked Sendable {
         guard !fittedByServer, !new.isEmpty else { return }
         let changed: Track? = lock.withLock {
             var added = false
-            for c in new where cueKeys.insert("\(c.startMs)|\(c.endMs)|\(c.text)").inserted {
+            for c in new where Factrack.isPlayable(c) && cueKeys.insert("\(c.startMs)|\(c.endMs)|\(c.text)").inserted {
                 cues.append(c)
                 added = true
             }
@@ -204,7 +204,7 @@ public final class FactrackSession: @unchecked Sendable {
     /// Fit to every cue so far, keeping only notes that start before the end of the last cue received: later
     /// notes appear once their dialogue arrives. Call with the lock held.
     private func refit() -> Track {
-        let r = Factrack.sync(reference, cues: cues)
+        let r = Factrack.sync(reference, cues: cues, edition: edition, durationMs: durationMs)
         lastStats = r.stats
         var t = r.track
         let lastEnd = cues.map(\.endMs).max() ?? 0

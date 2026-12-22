@@ -128,8 +128,7 @@ enum IdentifyRules {
     static let numOK = Rx(#"^[1-9]\d{0,11}$"#, caseInsensitive: false)
     static let spaces = Rx(#"[ \t]+"#, caseInsensitive: false)
     static let dotsUnderscores = Rx(#"[._]"#, caseInsensitive: false)
-    static let leadJunk = Rx(#"^[\s\-\[\](){}.,]+"#, caseInsensitive: false)
-    static let trailJunk = Rx(#"[\s\-\[\](){}.,]+$"#, caseInsensitive: false)
+    static let junk: Set<Character> = Set(" \t\n\r\u{0C}\u{0B}-[](){}.,")
 
     static func add(_ ids: inout FileIdentity.IDs, _ kind: String, _ raw: String) {
         let kind = kind.lowercased()
@@ -170,9 +169,21 @@ enum IdentifyRules {
         return s.contains(" ") ? s.replacingOccurrences(of: "_", with: " ") : dotsUnderscores.replace(s, with: " ")
     }
 
+    /// Spaces, dashes, dots, commas and brackets trimmed from both ends, except a bracket that is part of the name:
+    /// "The Office (US)" and "(500) Days of Summer" keep theirs (SPEC Appendix D).
     static func tidy(_ s: String) -> String {
-        let s = spaces.replace(s, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trailJunk.replace(leadJunk.replace(s, with: ""), with: "")
+        let brackets: [(open: Character, close: Character)] = [("(", ")"), ("[", "]"), ("{", "}")]
+        var s = Substring(spaces.replace(s, with: " ").trimmingCharacters(in: .whitespacesAndNewlines))
+        func count(_ c: Character) -> Int { s.filter { $0 == c }.count }
+        while let c = s.last, junk.contains(c) {
+            if let b = brackets.first(where: { $0.close == c }), count(b.open) >= count(c) { break }
+            s.removeLast()
+        }
+        while let c = s.first, junk.contains(c) {
+            if let b = brackets.first(where: { $0.open == c }), count(b.close) >= count(c) { break }
+            s.removeFirst()
+        }
+        return String(s)
     }
 
     static func prefix(_ s: String, _ n: Int) -> String { (s as NSString).substring(to: n) }
