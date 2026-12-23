@@ -78,6 +78,7 @@ extension Factrack {
     static let joinGapMs = 1500    // two back-to-back cues this close may be one line split in two
     static let wrongLineMs = 10_000  // a match this far off from both (agreeing) neighbours found the wrong copy
     static let wrongRatio = 4  // ... or this many times further off than the neighbours are from each other
+    static let besideMs = 5000  // how far from where its note was matched a line beside it is looked for
     static let nearMinWords = 2  // a one-word near line ("No!") is said all through a film: never tried
     static let anywhereMinWords = 3  // a line looked for in the whole copy needs this many words
     static let enoughNotes = 8  // with this many notes to go by, one or two matches among many absences are chance
@@ -344,6 +345,58 @@ extension Factrack {
         return near.max()! - near.min()! <= agreeMs
     }
 
+    /// Two releases break the same speech into subtitles differently, so a note's line can turn up as the second half
+    /// of a cue, or behind another line in one: matched, but seconds from its words. A match on its own like that,
+    /// while the lines beside it or the notes around it agree on another offset, takes theirs.
+    private static func settled(_ notes: [Note], _ offsets: [Int: Int], _ found: [Int: Hit], _ groups: [Lines],
+                                _ speed: Double) -> [Int: Int] {
+        let order = offsets.keys.sorted()
+        var out = offsets
+
+        func beside(_ i: Int) -> [Int] {
+            var seen = Set<Int>(), at: [Int] = []
+            for line in anchors(notes[i]) where seen.insert(line.ref).inserted {
+                let base = scaled(line.ref, speed), words = normalize(line.text)
+                for group in groups {
+                    let hits = group.saying(words).filter { abs($0 - base - offsets[i]!) <= besideMs }
+                    guard let first = hits.min(), let last = hits.max() else { continue }
+                    if last - first <= agreeMs { at.append(first - base) }
+                    break
+                }
+            }
+            return at
+        }
+
+        func around<S: Sequence>(_ i: Int, _ side: S) -> [Int] where S.Element == Int {
+            var near: [Int] = [], seen = [found[i]!]
+            for j in side {
+                let hit = found[j]!
+                if seen.contains(where: { $0 == hit }) { continue }  // two notes on one line are one piece of evidence
+                seen.append(hit)
+                near.append(offsets[j]!)
+                if near.count == 3 { break }
+            }
+            return near
+        }
+
+        for (k, i) in order.enumerated() {
+            let own = offsets[i]!, lines = beside(i)
+            if lines.filter({ abs($0 - own) <= cueToleranceMs }).count >= 2 { continue }  // a line beside it says the same
+            let others = lines.filter { abs($0 - own) > 2 * cueToleranceMs }
+            if others.count >= 2, let low = others.min(), let high = others.max(), high - low <= cueToleranceMs {
+                out[i] = floorDiv(low + high, 2)
+                continue
+            }
+            let before = around(i, order[..<k].reversed()), after = around(i, order[(k + 1)...])
+            let near = (before + after).sorted()
+            if near.isEmpty || near.contains(where: { abs($0 - own) <= 2 * cueToleranceMs }) { continue }
+            let middle = near[near.count / 2]
+            let agree = [before, after].map { side in side.filter { abs($0 - middle) <= cueToleranceMs }.count }
+            if agree[0] >= 1, agree[1] >= 1, agree[0] + agree[1] >= 3 { out[i] = middle }
+        }
+        return out
+    }
+
     /// Matches found only by looking through the whole copy that the matches around them don't bear out: a line said
     /// again elsewhere, or (while a stream arrives) an early copy of a line whose own scene is still to come.
     private static func strays(_ found: [Int: Hit], _ anywhere: Set<Int>) -> Set<Int> {
@@ -522,6 +575,7 @@ extension Factrack {
             if abs(m - p) > limit && abs(m - q) > limit { wrong.insert(mi) }
         }
         for i in wrong { offsets[i] = nil }
+        offsets = settled(notes, offsets, found, groups, speed)
         let matched = offsets.keys.sorted()
         let uniform = !matched.isEmpty && (offsets.values.max()! - offsets.values.min()! <= agreeMs)
         // Last resort for an otherwise unverified clock. Never override a good match, infer a speed or lend this
