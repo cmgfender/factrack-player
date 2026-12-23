@@ -12,6 +12,8 @@ import FactrackMedia
 //   keep     keep it selected until the stream stops
 //   variant  put it back early, but play the video playlist read with the subtitles (no second master request)
 //
+// --clock instead checks the player's clock against the film after starting and seeking partway (ClockCheck.swift).
+//
 // It uses the Mac app's saved sign-in, plays the item muted with AVPlayer, follows the stream's subtitles,
 // seeks around, and reports whether playback keeps going and how the notes line up. When it ends it stops
 // the stream (Plex's subtitle choice is put back as soon as the stream starts).
@@ -23,6 +25,8 @@ if let i = args.firstIndex(of: "--mode"), i + 1 < args.count {
     mode = args[i + 1]
     args.removeSubrange(i...(i + 1))
 }
+let clockCheck = args.contains("--clock")
+args.removeAll { $0 == "--clock" }
 var watchSeconds = 25
 if let i = args.firstIndex(of: "--watch"), i + 1 < args.count {
     watchSeconds = Int(args[i + 1]) ?? 25
@@ -51,6 +55,10 @@ func run() async {
     do {
         guard let item = try await server.metadata(ratingKey) else { log("No such item"); exit(1) }
         log("Item: \(item.title)")
+        if clockCheck {
+            try await ClockCheck(server: server, item: item, places: seeks).run()
+            exit(0)
+        }
         var settings = TriviaSettings()
         settings.trackBase = defaults.string(forKey: "trackBase") ?? settings.trackBase
         let trivia = try await TriviaLoader.load(item: item, plex: server, app: settings)
