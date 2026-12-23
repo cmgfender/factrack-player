@@ -114,6 +114,10 @@ enum IdentifyRules {
     static let bareImdb = Rx(#"(?<![a-z0-9])(tt\d{7,9})(?![a-z0-9])"#)
     static let sxxexx = Rx(#"(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})"#)
     static let nxnn = Rx(#"(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])"#)
+    static let dated = Rx(#"(?<![a-z0-9])(?:18[89][0-9]|19[0-9][0-9]|20[0-9][0-9])([ ._-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12][0-9]|3[01])(?![a-z0-9])"#)
+    static let numbered = Rx(#" - ([0-9]{2,4})(?:v[0-9])?(?=$| *[\[(]| +- )"#)
+    static let yearOnly = Rx(#"^(?:18[89][0-9]|19[0-9][0-9]|20[0-9][0-9])$"#, caseInsensitive: false)
+    static let group = Rx(#"^(?:\s*\[[^\]]*\])+"#, caseInsensitive: false)
     static let seasonDir = Rx(#"^(?:(season|series|staffel|saison|temporada)[ ._-]*\d{1,4}|specials|s\d{1,3})$"#)
     static let year = Rx(#"(?<![0-9])(18[89][0-9]|19[0-9][0-9]|20[0-9][0-9])(?![0-9]|x[0-9])"#)
     static let release = Rx(#"(?<![a-z0-9])(2160p|1080p|1080i|720p|576p|480p|4k|uhd|bluray|blu-ray|bdrip|brrip|bdremux|web-dl|webdl|webrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|h\.264|h\.265|hevc|avc|hdr|hdr10|dv|proper|repack|extended|unrated|imax)(?![a-z0-9])"#)
@@ -170,10 +174,26 @@ enum IdentifyRules {
         return s.contains(" ") ? s.replacingOccurrences(of: "_", with: " ") : dotsUnderscores.replace(s, with: " ")
     }
 
+    static let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
+    static let junk: Set<Character> = [" ", "\t", "\n", "\r", "\u{0C}", "\u{0B}", "-", "[", "]", "(", ")", "{", "}", ".", ","]
+
+    /// Spaces, dashes, dots, commas and brackets trimmed from both ends, first the end, then the start, except a
+    /// bracket that is part of the name: "The Office (US)", "(500) Days of Summer" and "[REC]" keep theirs.
     static func tidy(_ s: String) -> String {
-        let s = spaces.replace(s, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trailJunk.replace(leadJunk.replace(s, with: ""), with: "")
+        var c = Array(spaces.replace(s, with: " ").trimmingCharacters(in: .whitespacesAndNewlines))
+        func count(_ ch: Character) -> Int { c.reduce(0) { $0 + ($1 == ch ? 1 : 0) } }
+        while let last = c.last, junk.contains(last) {
+            if let opener = pairs.first(where: { $0.value == last })?.key, count(opener) >= count(last) { break }
+            c.removeLast()
+        }
+        while let first = c.first, junk.contains(first) {
+            if let closer = pairs[first], count(closer) >= count(first) { break }
+            c.removeFirst()
+        }
+        return String(c)
     }
+
+    static func suffix(_ s: String, _ n: Int) -> String { (s as NSString).substring(from: n) }
 
     static func prefix(_ s: String, _ n: Int) -> String { (s as NSString).substring(to: n) }
 
@@ -192,8 +212,9 @@ enum IdentifyRules {
         let file = parts.last ?? ""
         let stem = ext.replace(file, with: "")
         let folders = Array(parts.dropLast().reversed())  // nearest first
-        let m = sxxexx.first(stem) ?? nxnn.first(stem)
+        var m = sxxexx.first(stem) ?? nxnn.first(stem)
         var season: Int?, episode: Int?
+        var byNumber = false
         let nfoIsEpisode = nfo.map { episodeDetails.first($0) != nil } ?? false
         if let m {
             season = Int(Rx.group(m, 1, in: stem) ?? ""); episode = Int(Rx.group(m, 2, in: stem) ?? "")
@@ -202,6 +223,21 @@ enum IdentifyRules {
             episode = nfoEpisode.first(nfo).flatMap { Int(Rx.group($0, 1, in: nfo) ?? "") }
         }
         let inSeason = !folders.isEmpty && seasonDir.fullMatch(tidy(folders[0]))
+        if m == nil {
+            // A show named by date, or by a number with no season: an episode, though which one isn't known.
+            m = dated.all(stem).first { inSeason || !tidy(cleanName(prefix(stem, $0.range.location))).isEmpty }
+            if m == nil, let n = numbered.first(stem) {
+                let digits = Rx.group(n, 1, in: stem) ?? ""
+                let end = n.range.location + n.range.length
+                if !yearOnly.fullMatch(digits), year.first(suffix(stem, end)) == nil,
+                   !tidy(cleanName(group.replace(prefix(stem, n.range.location), with: ""))).isEmpty,
+                   digits.count > 2 || inSeason || !(showNfo ?? "").isEmpty || group.first(stem) != nil {
+                    m = n
+                    byNumber = true
+                    if season == nil && episode == nil { episode = Int(digits) }
+                }
+            }
+        }
         let kind = (m != nil || inSeason || nfoIsEpisode) ? "episode" : "movie"
         var ids = FileIdentity.IDs()
         var by = "name"
@@ -237,7 +273,10 @@ enum IdentifyRules {
                 ids = nfoIDs(showNfo)
                 by = ids.isEmpty ? "name" : "nfo"
             }
-            let before = m.map { tidy(cleanName(prefix(stem, $0.range.location))) } ?? ""
+            let before = m.map { (r: NSTextCheckingResult) -> String in
+                let text = prefix(stem, r.range.location)
+                return tidy(cleanName(byNumber ? group.replace(text, with: "") : text))
+            } ?? ""
             if !before.isEmpty { (title, yr) = titleYear(before) }
             if title.isEmpty && !showDir.isEmpty { (title, yr) = titleYear(showDir) }
             let show = ids.imdb ?? ids.tmdb.map { "tmdb-\($0)" } ?? ids.tvdb.map { "tvdb-\($0)" }
