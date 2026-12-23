@@ -7,13 +7,23 @@ import Factrack
 public enum PlexError: LocalizedError {
     case http(Int, String)
     case noConnection(String)
+    /// The server's addresses at home couldn't be looked up at all: usually a router that blocks names which lead to
+    /// an address on its own network (DNS rebinding protection), as Plex's secure addresses do.
+    case namesBlocked(String)
 
     public var errorDescription: String? {
         switch self {
         case .http(let code, let what): return "Plex answered \(code) for \(what)."
         case .noConnection(let name): return "Couldn't reach \(name) on any of its addresses."
+        case .namesBlocked(let name):
+            return "Couldn't look up \(name)'s address. Your router may be blocking it: allow plex.direct in its "
+                + "DNS rebinding protection."
         }
     }
+
+    /// The sign-in was turned down (the password changed, or the device was removed from the account), as opposed to
+    /// no answer: a new sign-in is the only way on.
+    public var isSignedOut: Bool { if case .http(401, _) = self { return true } else { return false } }
 }
 
 public struct PlexHeaders {
@@ -62,6 +72,8 @@ public struct PlexPin: Decodable {
     public let id: Int
     public let code: String
     public let authToken: String?
+    /// How many seconds the code works for, counted from when it was made.
+    public let expiresIn: Int?
 }
 
 public struct PlexResource: Decodable, Identifiable {
@@ -69,6 +81,8 @@ public struct PlexResource: Decodable, Identifiable {
         public let uri: String
         public let local: Bool?
         public let relay: Bool?
+
+        var route: PlexRoute { (relay ?? false) ? .relay : (local ?? false) ? .home : .internet }
     }
     public let name: String
     public let clientIdentifier: String
@@ -76,6 +90,8 @@ public struct PlexResource: Decodable, Identifiable {
     public let accessToken: String?
     public let owned: Bool?
     public let connections: [Connection]?
+    /// Whether plex.tv hears from it right now. Nil when it doesn't say.
+    public let presence: Bool?
 
     public var id: String { clientIdentifier }
     public var isServer: Bool { (provides ?? "").split(separator: ",").contains("server") }
@@ -101,26 +117,85 @@ public enum PlexTV {
             .filter(\.isServer)
     }
 
-    /// The first address of the server that answers, trying local ones first, relays last.
+    /// The best address of the server that answers: at home first, then over the internet, then Plex's relay. All are
+    /// asked at once, so addresses that lead nowhere (a server in Docker lists several) cost no time.
     public static func connect(_ resource: PlexResource, clientID: String, accountToken: String) async throws -> PlexServer {
-        let token = resource.accessToken ?? accountToken
-        let conns = (resource.connections ?? []).sorted { a, b in
-            func rank(_ c: PlexResource.Connection) -> Int { (c.relay ?? false) ? 2 : ((c.local ?? false) ? 0 : 1) }
-            return rank(a) < rank(b)
-        }
-        for c in conns {
-            guard let url = URL(string: c.uri) else { continue }
-            let server = PlexServer(name: resource.name, uri: c.uri, token: token, clientID: clientID)
+        let all = resource.connections ?? []
+        let lookups = Lookups()
+        let found = await best(all) { c in
             do {
-                _ = try await fetch(PlexContainer.self, url.appendingPathComponent("identity"),
-                                    headers: server.headers, timeout: 4)
-                return server
+                let there = try await identity(c.uri, clientID: clientID)
+                // An address at home can belong to somebody else's server on this network.
+                return there == nil || there == resource.clientIdentifier
             } catch {
-                continue
+                if c.route == .home { await lookups.note(error) }
+                return false
             }
         }
-        throw PlexError.noConnection(resource.name)
+        guard let found else {
+            throw await lookups.allBlocked ? PlexError.namesBlocked(resource.name) : PlexError.noConnection(resource.name)
+        }
+        return PlexServer(name: resource.name, uri: found.uri, token: resource.accessToken ?? accountToken,
+                          clientID: clientID, machineID: resource.clientIdentifier, route: found.route)
     }
+
+    /// Which server is at an address. Asked without the sign-in: it isn't known yet whose server it is.
+    private static func identity(_ uri: String, clientID: String) async throws -> String? {
+        struct Answer: Decodable {
+            struct Body: Decodable { let machineIdentifier: String? }
+            let MediaContainer: Body?
+        }
+        guard let url = URL(string: uri) else { throw URLError(.badURL) }
+        return try await fetch(Answer.self, url.appendingPathComponent("identity"),
+                               headers: PlexHeaders.make(clientID: clientID, token: nil), timeout: 4)
+            .MediaContainer?.machineIdentifier
+    }
+
+    /// Why the addresses at home failed.
+    private actor Lookups {
+        private var failed = 0, blocked = 0
+        func note(_ error: Error) {
+            failed += 1
+            if let e = error as? URLError, e.code == .cannotFindHost || e.code == .dnsLookupFailed { blocked += 1 }
+        }
+        var allBlocked: Bool { failed > 0 && failed == blocked }
+    }
+
+    /// The best address `answers` says yes to. Once one over the internet has answered, those at home get `patience`
+    /// more seconds; the relay is only taken when nothing else answers at all.
+    static func best(_ all: [PlexResource.Connection], patience: TimeInterval = 2,
+                     answers: @escaping @Sendable (PlexResource.Connection) async -> Bool) async -> PlexResource.Connection? {
+        await withTaskGroup(of: (at: Int, yes: Bool)?.self) { group in
+            for (i, c) in all.enumerated() { group.addTask { (i, await answers(c)) } }
+            var asking = Set(all.indices)
+            var found: PlexResource.Connection?
+            for await answer in group {
+                guard let answer else { break }   // waited long enough for a better one
+                asking.remove(answer.at)
+                let c = all[answer.at]
+                if answer.yes, found.map({ c.route < $0.route }) ?? true {
+                    found = c
+                    if c.route == .internet {
+                        group.addTask { try? await Task.sleep(nanoseconds: UInt64(patience * 1_000_000_000)); return nil }
+                    }
+                }
+                if let found, !asking.contains(where: { all[$0].route < found.route }) { break }
+            }
+            group.cancelAll()
+            return found
+        }
+    }
+}
+
+/// How a Plex server is reached, best first.
+public enum PlexRoute: Int, Codable, Comparable, Hashable, Sendable {
+    /// On the same network.
+    case home
+    case internet
+    /// Through Plex's own relay, which carries only a small picture.
+    case relay
+
+    public static func < (a: PlexRoute, b: PlexRoute) -> Bool { a.rawValue < b.rawValue }
 }
 
 // MARK: - A Plex Media Server
@@ -228,6 +303,10 @@ public struct PlexServer: Codable, Hashable, Sendable {
     public let uri: String
     public let token: String
     public let clientID: String
+    /// The server's own id on plex.tv, which stays when it is renamed or moves. Nil when it was saved before this was kept.
+    public let machineID: String?
+    /// How it was reached when it was found. Nil when it was saved before this was kept.
+    public let route: PlexRoute?
 
     public var base: URL { URL(string: uri)! }
     public var headers: [String: String] { PlexHeaders.make(clientID: clientID, token: token) }
