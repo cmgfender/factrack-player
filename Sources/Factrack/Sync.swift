@@ -82,6 +82,12 @@ extension Factrack {
     static let nearMinWords = 2  // a one-word near line ("No!") is said all through a film: never tried
     static let anywhereMinWords = 3  // a line looked for in the whole copy needs this many words
     static let enoughNotes = 8  // with this many notes to go by, one or two matches among many absences are chance
+    /// A note moved back past a copy's start by this much isn't in it (a trimmed logo is shorter).
+    static let beforeStartMs = 20_000
+    /// Few copies lack this much in one go; an incomplete subtitle file does.
+    static let longCutMs = 20 * 60_000
+    /// Notes pinned to neighbouring lines may trade places by this much.
+    static let orderSlackMs = 5000
     static let longOdds = 20  // a clock with this many times more subtitles behind it outweighs a line that disagrees
     static let cueToleranceMs = 150
     static let maxLeadMs = 1000
@@ -430,15 +436,92 @@ extension Factrack {
         return out
     }
 
+    /// Which of the placed notes can't be where the fit put them (SPEC 6.3 step 8): `ref` is a note's time in the
+    /// reference at this copy's speed, `at` its time in this copy, `own` whether a line of its own placed it; in note
+    /// order. An incomplete subtitle file, or one of the film's second half only, misleads the fit in two ways: notes
+    /// from before the copy's start pile up at 0, and a line said twice stands in for one the file no longer has.
+    private static func misplaced(_ placed: [(ref: Int, at: Int, own: Bool)]) -> Set<Int> {
+        var out = Set(placed.indices.filter { placed[$0].at <= 0 && placed[$0].ref - placed[$0].at >= beforeStartMs })
+        // On either side of a leap back that no ordinary cut makes, the larger part is the copy; but a copy that really
+        // lacks a long stretch goes on after it, in order and with several notes at lines of their own.
+        var parts: [[Int]] = []
+        var before = 0
+        for (k, p) in placed.enumerated() where !out.contains(k) {
+            if !parts.isEmpty && p.at - p.ref - before >= -longCutMs {
+                parts[parts.count - 1].append(k)
+            } else {
+                parts.append([k])
+            }
+            before = p.at - p.ref
+        }
+        var joined: [[Int]] = []
+        for part in parts {
+            let ends = (joined.last ?? []).filter { placed[$0].own }.suffix(3).map { placed[$0].at }.sorted()
+            let starts = part.filter { placed[$0].own }.prefix(3).map { placed[$0].at }.sorted()
+            if ends.count == 3 && starts.count == 3 && starts[1] > ends[1] {
+                joined[joined.count - 1] += part
+            } else {
+                joined.append(part)
+            }
+        }
+        var main: [Int] = []
+        for part in joined where part.count > main.count { main = part }
+        out.formUnion(joined.filter { $0.first != main.first }.joined())
+        // What remains keeps the film's order: the longest run that does stays, and a note clearly on the wrong side of
+        // the ones around it goes. Of runs of one length, the one whose shift changes least from note to note.
+        var endsAt: [Int] = []  // the lowest time a run of each length can end at
+        var byLength: [[Int]] = []  // the notes that end one, in note order
+        var length: [Int: Int] = [:]
+        for k in main {
+            let n = firstIndex(endsAt.count) { endsAt[$0] > placed[k].at }
+            length[k] = n
+            if n == endsAt.count {
+                endsAt.append(placed[k].at)
+                byLength.append([k])
+            } else {
+                endsAt[n] = placed[k].at
+                byLength[n].append(k)
+            }
+        }
+        /// How much the shift changes to this note from the one before it in its run, and that one.
+        func beforeIt(_ k: Int) -> (change: Int, note: Int?) {
+            guard let n = length[k], n > 0 else { return (0, nil) }
+            return byLength[n - 1].filter { $0 < k && placed[$0].at <= placed[k].at }
+                .map { (change: abs(placed[k].at - placed[k].ref - placed[$0].at + placed[$0].ref), note: $0 as Int?) }
+                .min { ($0.change, $0.note!) < ($1.change, $1.note!) } ?? (0, nil)
+        }
+        var run = Set<Int>()
+        var link = byLength.last?.min { (beforeIt($0).change, $0) < (beforeIt($1).change, $1) }
+        while let k = link {
+            run.insert(k)
+            link = beforeIt(k).note
+        }
+        var latest: Int?
+        var waiting: [Int] = []
+        for k in main {
+            let at = placed[k].at
+            if run.contains(k) {
+                latest = at
+                out.formUnion(waiting.filter { placed[$0].at > at + orderSlackMs })
+                waiting = []
+            } else if let latest, at < latest - orderSlackMs {
+                out.insert(k)
+            } else {
+                waiting.append(k)
+            }
+        }
+        return out
+    }
+
     // MARK: - Fitting
 
     /// Fit a compiled track to this copy using its own dialogue subtitles (from `parseSRT`).
     ///
     /// Notes whose scene may be missing from this copy are hidden, never shown on the wrong scene. When the dialogue
     /// says nothing (another language, say), a cut named by `edition` or picked out by `durationMs` still moves the
-    /// notes, as `toCut` does.
-    public static func sync(_ track: Track, cues dialogue: [Cue], edition: String? = nil, durationMs: Int? = nil)
-        -> (track: Track, stats: SyncStats) {
+    /// notes, as `toCut` does. `live` says the cues are only those that have arrived so far, as in a `FactrackSession`.
+    public static func sync(_ track: Track, cues dialogue: [Cue], edition: String? = nil, durationMs: Int? = nil,
+                            live: Bool = false) -> (track: Track, stats: SyncStats) {
         let cues = fittingCues(dialogue)
         var out = track
         let notes = track.notes.sorted(by: byStartThenID)
@@ -552,7 +635,7 @@ extension Factrack {
                 }
             }
         }
-        let speed = found.isEmpty ? timing?.speed ?? 1.0 : speeds[speeds.indices.map(fit).min { $0 < $1 }!.speed]
+        var speed = found.isEmpty ? timing?.speed ?? 1.0 : speeds[speeds.indices.map(fit).min { $0 < $1 }!.speed]
 
         var offsets = found.mapValues { $0.at - scaled($0.ref, speed) }
         // A match far from both neighbours, while they (nearly) agree with each other, found the wrong copy of a
@@ -576,6 +659,20 @@ extension Factrack {
         }
         for i in wrong { offsets[i] = nil }
         offsets = settled(notes, offsets, found, groups, speed)
+        if !offsets.isEmpty && timing == nil && !live {
+            // Another film's subtitles share a "Get out of here!" or three. A few matches out of many notes say nothing
+            // about the timing when they are all over the place, are one line, or are two that need another speed to
+            // agree.
+            let end = cues.map(\.endMs).max()!
+            let reached = notes.filter { $0.startMs <= end }.count
+            let lines = Set(offsets.keys.map { [found[$0]!.ref, found[$0]!.at] }).count
+            let apart = offsets.values.max()! - offsets.values.min()! > wrongLineMs
+            let chance = reached >= enoughNotes && (lines == 1 || (lines == 2 && speed != 1))
+            if offsets.count <= 6 && offsets.count * 4 <= reached && (apart || chance) {
+                offsets.removeAll()
+                speed = 1
+            }
+        }
         let matched = offsets.keys.sorted()
         let uniform = !matched.isEmpty && (offsets.values.max()! - offsets.values.min()! <= agreeMs)
         // Last resort for an otherwise unverified clock. Never override a good match, infer a speed or lend this
@@ -595,6 +692,7 @@ extension Factrack {
         }
         var kept: [Note] = []
         var hidden: [String] = []
+        var placed: [(ref: Int, at: Int, own: Bool)] = []
         for (i, var n) in notes.enumerated() {
             let shift: Int, method: String
             if let o = offsets[i] {
@@ -621,10 +719,18 @@ extension Factrack {
             } else {
                 shift = 0; method = "scaled"
             }
-            n.startMs = max(0, scaled(n.startMs, speed) + shift)
+            let ref = scaled(n.startMs, speed)
+            n.startMs = max(0, ref + shift)
             n.durationMs = max(1, scaled(n.durationMs, speed))
             n.sync = SyncInfo(method: method)
             kept.append(n)
+            placed.append((ref, ref + shift, method == "anchor"))
+        }
+        var gone = Set(matched.isEmpty ? [] : misplaced(placed).map { kept[$0].id })
+        if !gone.isEmpty {
+            kept.removeAll { gone.contains($0.id) }
+            gone.formUnion(hidden)
+            hidden = notes.map(\.id).filter(gone.contains)
         }
         out.notes = kept
         if let end = cues.map(\.endMs).max() {

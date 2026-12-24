@@ -194,9 +194,8 @@ public final class FactrackSession: @unchecked Sendable {
                 (a.element.startMs, a.element.endMs, a.offset) < (b.element.startMs, b.element.endMs, b.offset)
             }.map(\.element)
             let fitted = refit()
-            guard fitted.notes != current.notes else { return nil }
-            current = fitted
-            return current
+            defer { current = fitted }  // its running time grows with each piece, even when no note moves
+            return fitted.notes != current.notes ? fitted : nil
         }
         if let changed { onChange?(changed) }
     }
@@ -204,7 +203,7 @@ public final class FactrackSession: @unchecked Sendable {
     /// Fit to every cue so far, keeping only notes that start before the end of the last cue received: later
     /// notes appear once their dialogue arrives. Call with the lock held.
     private func refit() -> Track {
-        let r = Factrack.sync(reference, cues: cues, edition: edition, durationMs: durationMs)
+        let r = Factrack.sync(reference, cues: cues, edition: edition, durationMs: durationMs, live: true)
         lastStats = r.stats
         var t = r.track
         let lastEnd = cues.map(\.endMs).max() ?? 0
