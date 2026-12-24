@@ -11,8 +11,32 @@ extension Factrack {
 
     // MARK: - Reading subtitles
 
-    private static let timeRE = try! NSRegularExpression(pattern: #"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"#)
-    private static let tagsRE = try! NSRegularExpression(pattern: #"<[^>]+>|\{\\[^}]*\}"#)
+    private static let timeRE = try! NSRegularExpression(pattern: #"(?:(\d{1,7}):)?(\d{2}):(\d{2})[,.](\d{1,3})"#)
+    /// A tag that is never closed is read to the end of its line once, not again from every "<" after it: a long line
+    /// of them took the square of its length.
+    private static let tagsRE = try! NSRegularExpression(pattern: #"<[^>]+(>|\z)|\{\\[^}]*(\}|\z)"#)
+    private static let angleRE = try! NSRegularExpression(pattern: #"<[^>]+(>|\z)"#)
+    private static let curlyRE = try! NSRegularExpression(pattern: #"\{\\[^}]*(\}|\z)"#)
+
+    /// The line without its closed `<...>` and `{\...}` tags.
+    static func untag(_ line: String) -> String {
+        func strip(_ s: String, _ re: NSRegularExpression, unclosed: (String) -> String) -> String {
+            let ns = s as NSString
+            var out = "", at = 0
+            for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+                out += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+                if !(1..<m.numberOfRanges).contains(where: { m.range(at: $0).length > 0 && m.range(at: $0).location != NSNotFound }) {
+                    out += unclosed(ns.substring(with: m.range))
+                }
+                at = m.range.location + m.range.length
+            }
+            return out + ns.substring(from: at)
+        }
+        guard line.contains("<") || line.contains("{") else { return line }
+        // Nothing after an unclosed tag closes its kind, but the other kind may close
+        return strip(line, tagsRE) { rest in strip(rest, rest.hasPrefix("<") ? curlyRE : angleRE) { $0 } }
+    }
+
     /// The whitespace the spec trims (SPEC 6.1): Python's str.strip() set.
     static let ws = CharacterSet(charactersIn: "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}")
         .union(CharacterSet(charactersIn: Unicode.Scalar(UInt32(0x2000))!...Unicode.Scalar(UInt32(0x200A))!))
@@ -20,6 +44,9 @@ extension Factrack {
     private static let blockRE = try! NSRegularExpression(pattern: #"\r?\n"# + wsClass + #"*\r?\n"#)
 
     private static func pyStrip(_ s: String) -> String { s.trimmingCharacters(in: ws) }
+
+    /// A time whose hours no video has: its cue is skipped, as in every library.
+    private static let absurd = -1
 
     private static func ms(from line: String) -> Int? {
         let ns = line as NSString
@@ -30,6 +57,7 @@ extension Factrack {
         }
         let frac = g(4).padding(toLength: 3, withPad: "0", startingAt: 0)
         let h = Int(g(1)) ?? 0
+        guard h < 1_000_000 else { return absurd }
         guard let mi = Int(g(2)), let s = Int(g(3)), let f = Int(frac) else { return nil }
         return ((h * 60 + mi) * 60 + s) * 1000 + f
     }
@@ -53,7 +81,7 @@ extension Factrack {
             } else if ent.hasPrefix("&#") {
                 let body = ent.dropFirst(2).dropLast()
                 let v = body.hasPrefix("x") || body.hasPrefix("X") ? UInt32(body.dropFirst(), radix: 16) : UInt32(body)
-                if let v, let u = Unicode.Scalar(v) { out.unicodeScalars.append(u) } else { out += ent }
+                if let v, v > 0, let u = Unicode.Scalar(v) { out.unicodeScalars.append(u) } else { out += ent }
             } else {
                 out += ent
             }
@@ -67,13 +95,13 @@ extension Factrack {
     /// In an HLS WebVTT segment, `X-TIMESTAMP-MAP=LOCAL:L,MPEGTS:M` moves every cue by `-L + floor((M - tsZero) / 90)`.
     public static func parseSubtitles(_ text: String, tsZero: Int = 900_000) -> [Cue] { parseSRT(text, tsZero: tsZero) }
 
-    private static let fullTimeRE = try! NSRegularExpression(pattern: #"^(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})$"#)
+    private static let fullTimeRE = try! NSRegularExpression(pattern: #"^(?:(\d{1,7}):)?(\d{2}):(\d{2})[,.](\d{1,3})$"#)
 
     /// The shift an HLS WebVTT segment's `X-TIMESTAMP-MAP` header gives its cue times (SPEC 6.1), in milliseconds.
     /// `header` is the first block of the WebVTT text.
     static func timestampShift(_ header: String, tsZero: Int) -> Int {
-        for raw in header.components(separatedBy: "\n") {
-            let line = pyStrip(raw.hasSuffix("\r") ? String(raw.dropLast()) : raw)
+        for raw in textLines(header) {
+            let line = pyStrip(raw)
             guard line.hasPrefix("X-TIMESTAMP-MAP=") else { continue }
             var local: Int?, mpegts: Int?
             for part in line.dropFirst("X-TIMESTAMP-MAP=".count).components(separatedBy: ",") {
@@ -83,12 +111,20 @@ extension Factrack {
                    fullTimeRE.firstMatch(in: v, range: NSRange(location: 0, length: (v as NSString).length)) != nil {
                     local = ms(from: v)
                 } else if k == "MPEGTS", !v.isEmpty, v.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                    mpegts = Int(v)
+                    mpegts = v.count > 18 ? nil : Int(v)
                 }
             }
             if let local, let mpegts { return floorDiv(mpegts - tsZero, 90) - local }
         }
         return 0
+    }
+
+    /// The lines of a text, with either kind of line end. Split by code point: to Swift "\r\n" is one character, and
+    /// Foundation outside Apple's systems finds no "\n" in it, so a file with Windows line ends gave no cues at all.
+    private static func textLines(_ text: String) -> [String] {
+        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map {
+            String(String.UnicodeScalarView($0.last == "\r" ? $0.dropLast() : $0))
+        }
     }
 
     /// Is this a cue's timing line (a time on both sides of "-->")?
@@ -109,8 +145,7 @@ extension Factrack {
         for block in blocks {
             var cur: [String] = []
             var seen = false
-            for raw in block.components(separatedBy: "\n") {
-                let ln = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            for ln in textLines(block) {
                 if pyStrip(ln).isEmpty { continue }
                 let timing = isTiming(ln)
                 if seen && timing {
@@ -148,11 +183,9 @@ extension Factrack {
             guard let ti = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
             let parts = lines[ti].components(separatedBy: "-->")
             let rest = parts.dropFirst().joined(separator: "-->")
-            guard let start = ms(from: parts[0]), let end = ms(from: rest) else { continue }
+            guard let start = ms(from: parts[0]), let end = ms(from: rest), start != absurd, end != absurd else { continue }
             let body = lines[(ti + 1)...].map { ln -> String in
-                let nsl = ln as NSString
-                let stripped = tagsRE.stringByReplacingMatches(in: ln, range: NSRange(location: 0, length: nsl.length),
-                                                               withTemplate: "")
+                let stripped = untag(ln)
                 return pyStrip(isVTT ? decodeEntities(stripped) : stripped)
             }.filter { !$0.isEmpty }
             if !body.isEmpty {
@@ -170,12 +203,12 @@ extension Factrack {
         return String(format: "%02d:%02d:%02d,%03d", h, m, s, r)
     }
 
-    /// Collapse every run of whitespace to one space and trim.
+    /// Collapse every run of whitespace (SPEC 2, the same characters in every language) to one space and trim.
     static func clean(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         var pendingSpace = false
         for s in text.unicodeScalars {
-            if s.properties.isWhitespace || (0x1C...0x1F).contains(s.value) {
+            if ws.contains(s) {
                 pendingSpace = !out.isEmpty
             } else {
                 if pendingSpace { out.append(" ") }
