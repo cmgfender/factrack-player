@@ -2,7 +2,7 @@
 
 A barebones player for Apple TV whose whole point is **Factrack**: trivia notes that pop up while you watch,
 each with its proof. It's a proof of concept for the [Factrack format](https://github.com/cmgfender/factrack), not a
-replacement for the Plex app. Android comes later.
+replacement for the Plex app. Android comes later. The finished Apple TV app is [Factrack](https://charleschuckcharlie.com/factrack).
 
 It also contains **Factrack for Swift**, a small library any iOS, tvOS or macOS player can add in a few lines.
 
