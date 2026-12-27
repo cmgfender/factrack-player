@@ -82,8 +82,9 @@ public struct JellyfinServer: Codable, Hashable, Sendable {
     }
 
     func json<T: Decodable>(_ type: T.Type, _ path: String, query: [URLQueryItem] = [], method: String = "GET",
-                            body: [String: Any]? = nil) async throws -> T {
-        try JSONDecoder().decode(T.self, from: await request(path, query: query, method: method, body: body))
+                            body: [String: Any]? = nil, timeout: TimeInterval = 20) async throws -> T {
+        try JSONDecoder().decode(T.self, from: await request(path, query: query, method: method, body: body,
+                                                             timeout: timeout))
     }
 
     // MARK: Who it is
@@ -97,7 +98,12 @@ public struct JellyfinServer: Codable, Hashable, Sendable {
 
     /// No sign-in needed. Fills in `name`; throws when the address isn't this kind of server.
     public mutating func check() async throws -> PublicInfo {
-        let info = try await json(PublicInfo.self, "/System/Info/Public")
+        let info: PublicInfo
+        do {
+            info = try await json(PublicInfo.self, "/System/Info/Public", timeout: 8)
+        } catch is DecodingError {
+            throw JellyfinError.notThatServer(kind.name)   // something else answers there: a router's page, say
+        }
         guard info.Id != nil else { throw JellyfinError.notThatServer(kind.name) }
         let product = (info.ProductName ?? "").lowercased()
         if kind == .jellyfin && !product.contains("jellyfin") && !product.isEmpty { throw JellyfinError.notThatServer("Jellyfin") }

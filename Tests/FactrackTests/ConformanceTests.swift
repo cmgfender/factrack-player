@@ -5,7 +5,7 @@ import XCTest
 /// The files in vectors/ (copied from cmgfender/factrack tests/vectors) must come out exactly as the Python
 /// reference says. Refresh them with scripts/update-vectors.sh.
 ///
-/// This port conforms as a Fitter (sync/, session/, cut.json, parse-timestamp-map.json) and as a Reader and Renderer for every
+/// This port conforms as a Fitter (sync/, session/, fit.json, cut.json, parse-timestamp-map.json) and as a Reader and Renderer for every
 /// compile/ and render/ .srt vector, including tolerant reading, untrusted markup and wide scripts. Not ported yet:
 /// WebVTT output (render/*.vtt), the combined track's vectors
 /// and contribute links.
@@ -172,6 +172,55 @@ final class ConformanceTests: XCTestCase {
                                    "\(label) stats")
                 } else {
                     XCTAssertNil(session.stats, label)
+                }
+            }
+        }
+    }
+
+    /// fit.json gives the dialogue as cues, so that cues no parser writes are covered too. A cue the `Cue` type can't
+    /// hold (not an object, a time that isn't a whole number) is left out here.
+    func testFit() throws {
+        let fit = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.vectors.appendingPathComponent("fit.json"))) as! [String: [[String: Any]]]
+        func json(_ v: Any) throws -> Data { try JSONSerialization.data(withJSONObject: v) }
+        func cues(_ v: Any?) -> [Cue] {
+            (v as? [Any] ?? []).compactMap { c in
+                guard let c = c as? [String: Any], let data = try? json(c.merging(["lines": c["lines"] ?? []]) { a, _ in a })
+                else { return nil }
+                return try? JSONDecoder().decode(Cue.self, from: data)
+            }
+        }
+        func track(_ v: Any) throws -> Track { try JSONDecoder().decode(Track.self, from: json(v)) }
+        func bundle(_ v: Any?) throws -> TitleBundle? {
+            guard let v, !(v is NSNull) else { return nil }
+            return try JSONDecoder().decode(TitleBundle.self, from: json(v))
+        }
+        for c in try XCTUnwrap(fit["sync"]) {
+            let got = Factrack.sync(try track(c["track"]!), cues: cues(c["cues"]), edition: c["edition"] as? String,
+                                    durationMs: c["duration_ms"] as? Int)
+            let want = c["expected"] as! [String: Any]
+            assertSameJSON(try plain(got.stats), try plain(json(want["stats"]!)), "fit sync \(c["name"]!) stats")
+            assertSameJSON(try plain(got.track), try plain(track(want["track"]!)), "fit sync \(c["name"]!) track")
+        }
+        for c in try XCTUnwrap(fit["merge_bundles"]) {
+            let got = Factrack.mergeBundles(try bundle(c["own"]), try bundle(c["community"]), cues: cues(c["cues"]))
+            assertSameJSON(try plain(XCTUnwrap(got)), try plain(XCTUnwrap(try bundle(c["expected"]))), "fit merge \(c["name"]!)")
+        }
+        for c in try XCTUnwrap(fit["merge_all"]) {
+            let got = Factrack.mergeAll(try (c["bundles"] as! [Any]).map { try bundle($0) }, cues: cues(c["cues"]))
+            assertSameJSON(try plain(XCTUnwrap(got)), try plain(XCTUnwrap(try bundle(c["expected"]))), "fit merge all \(c["name"]!)")
+        }
+        for c in try XCTUnwrap(fit["fitting_cues"]) {
+            XCTAssertEqual(Factrack.fittingCues(cues(c["cues"])), cues(c["expected"]), "fitting cues \(c["name"]!)")
+        }
+        for c in try XCTUnwrap(fit["session"]) {
+            let session = FactrackSession(reference: try track(c["track"]!))
+            for (k, want) in (c["expected"] as! [[String: Any]]).enumerated() {
+                if k > 0 { session.addCues(cues((c["feeds"] as! [Any])[k - 1])) }
+                let label = "fit session \(c["name"]!) after \(k) feeds"
+                XCTAssertEqual(session.isFitted, want["fitted"] as? Bool, label)
+                assertSameJSON(try plain(session.track), try plain(track(want["track"]!)), label)
+                if let stats = want["stats"] as? [String: Any] {
+                    assertSameJSON(try plain(XCTUnwrap(session.stats)), try plain(json(stats)), label)
                 }
             }
         }
